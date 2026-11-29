@@ -234,6 +234,21 @@
     persist();
     tick();
   }
+  function journeyIcon(kind){
+    const shapes={
+      Start:'<path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/>',
+      End:'<path d="M5 22V3m0 1h14l-3 5 3 5H5"/>',
+      Charging:'<path d="m13 2-9 12h7l-1 8 10-12h-7z"/>',
+      Toilets:'<circle cx="12" cy="4" r="2"/><path d="M8 9h8v6h-2v7m-4 0v-7H8z"/>',
+      Parking:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M10 17V7h3a3 3 0 0 1 0 6h-3"/>',
+      Food:'<path d="M4 3v7a3 3 0 0 0 6 0V3M7 3v18M18 3c-3 4-3 8 0 10h2V3m0 10v8"/>',
+      Shop:'<path d="M3 4h2l3 12h10l3-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>',
+      Sight:'<path d="m2 19 7-12 4 7 3-4 6 9z"/>',
+      Stop:'<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2"/>',
+      Rain:'<path d="M3 12a9 9 0 0 1 18 0H3zm9 0v7a2 2 0 0 0 4 0M12 1v2"/>'
+    };
+    return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+(shapes[kind]||shapes.Stop)+'</svg>';
+  }
   function placeType(title,facility){
     if(facility==='charger' || /\b(charg(?:er|ing)|supercharger|bp pulse|tesla)\b/i.test(title))return {icon:'⚡',label:'Charging'};
     if(facility==='toilet' || /\b(toilets?|restrooms?)\b/i.test(title))return {icon:'🚻',label:'Toilets'};
@@ -290,13 +305,13 @@
       const next=events[index+1];
       const driveMinutes=next?Math.max(0,(next.forecastTime-event.time)/60000):0;
       const stayMinutes=Math.max(0,(event.time-event.forecastTime)/60000);
-      const driveHeight=next?Math.max(8,driveMinutes*1.3):0;
-      const stayHeight=stayMinutes*1.3;
+      const driveHeight=next?Math.max(8,driveMinutes*.95):0;
+      const stayHeight=stayMinutes*.95;
       const coord=route?.coords[event.location] || selectedPlaces.get(names[event.location]);
       const hourly=weather.get(coord);
       const hour=Math.ceil(event.forecastTime/3600000)*3600;
       const probability=hourly?.precipitation_probability[hourly.time.indexOf(hour)];
-      const rain=Number.isFinite(probability) && probability>20?'<span class="rain'+(probability>50?' rain-high':'')+'" title="Hourly precipitation probability">☂ '+probability+'%</span>':'';
+      const rain=Number.isFinite(probability) && probability>20?'<span class="rain'+(probability>50?' rain-high':'')+'" title="Hourly precipitation probability">'+journeyIcon('Rain')+' '+probability+'%</span>':'';
       const timeText=stamp=>{
         const date=new Date(stamp);
         return clock(date.getHours()*60+date.getMinutes());
@@ -322,8 +337,9 @@
         +(facilityLabel?'<span class="timeline-pill facility-pill">'+facilityLabel+'</span>':'')
         +(roadworks?delay:'')+(event.location>0?timingBadges(event):'');
       const endpoint=event.location===0?'S':event.location===names.length-1?'E':'';
-      const marker=endpoint==='S'?'':/^home$/i.test(event.title)?'⌂':type.icon;
-      const track='<span class="track'+(marker?' facility-track':'')+'">'+(marker?'<span class="facility-marker" role="img" aria-label="'+(endpoint==='S'?'Start':type.label)+'">'+marker+'</span>':'')
+      const markerLabel=endpoint==='S'?'Start':endpoint==='E'?'End':type.label;
+      const marker=journeyIcon(markerLabel);
+      const track='<span class="track'+(marker?' facility-track':'')+(endpoint==='S'?' endpoint-start':endpoint==='E'?' endpoint-end':'')+'">'+(marker?'<span class="facility-marker" role="img" aria-label="'+markerLabel+'">'+marker+'</span>':'')
         +(event.location<events.length-1?'<span class="timeline-segments" aria-hidden="true">'+'<i></i>'+'</span>':'')+'</span>';
       return '<div class="event" style="--leg-height:'+driveHeight+'px;--stay-height:'+stayHeight+'px"><div class="event-times">'+times+'</div>'+track+'<div>'
         +'<div class="event-heading"><b'+(significantDelay?' class="roadworks-location"':'')+'>'+esc(event.title)+(roadworks?'':delay)+'</b>'+rain+'</div>'
@@ -835,6 +851,7 @@
     $('trip-badge').hidden=!hasPlan;
     $('trip-badge').textContent=late?'Running late':'On schedule';
     $('trip-arrive').textContent=state.arrive;
+    $('trip-total').textContent=hasPlan?duration(total()):'—';
     const tone=late?'late':total()?'early':'unknown';
     $('leave-time').dataset.tone=tone;
     $('countdown').dataset.tone=tone;
@@ -847,9 +864,15 @@
     if(!$('gps-status').textContent)$('gps-status').textContent=gpsFix?'GPS ready':'Waiting for GPS';
     $('gps-status').dataset.signal=gpsFix && now-gpsFix.timestamp<30000 && gpsFix.coords.accuracy<=65?'ok':'issue';
     $('leave-time').textContent=total()?clock(leave.getHours()*60+leave.getMinutes()):'—:—';
-    $('countdown').textContent=total()
-      ? `${Math.floor(seconds/3600)}h ${Math.floor(seconds%3600/60)}m ${String(seconds%60).padStart(2,'0')}s`
-      : '—';
+    const countdown=$('countdown');
+    if(!total()) countdown.textContent='—';
+    else if(seconds<60) countdown.textContent=seconds+'s';
+    else {
+      const major=Math.floor(seconds/3600)+'h '+Math.floor(seconds%3600/60)+'m';
+      if(!countdown.querySelector('.count-seconds')) countdown.innerHTML='<span class="count-major"></span> <span class="count-seconds"></span>';
+      countdown.querySelector('.count-major').textContent=major;
+      countdown.querySelector('.count-seconds').textContent=String(seconds%60).padStart(2,'0')+'s';
+    }
   }
 
   function changeDepartureStatus(){
