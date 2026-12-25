@@ -1,17 +1,19 @@
 (() => {
   'use strict';
   const KEY='wayfinder.v1', TRIPS='wayfinder.trips.v1';
-  const homeAddress='An Sabhol, Roshven, PH38 4NB';
-  const homeCoordinate='56.842778,-5.748333';
-  const defaults={start:'Home',destination:'',arrive:'15:00',homeAddress,provider:'tomtom',adapterUrl:'',stops:[]};
+  const isHomeAlias=value=>/^home$/i.test(String(value||'').trim());
+  const cleanHomeAddress=value=>typeof value==='string' && !isHomeAlias(value)?value.trim():'';
+  const validHomeCoordinate=value=>{
+    if(typeof value!=='string' || !/^-?\d{1,3}(?:\.\d+)?,-?\d{1,3}(?:\.\d+)?$/.test(value))return false;
+    const [lat,lon]=value.split(',').map(Number);
+    return Math.abs(lat)<=90 && Math.abs(lon)<=180;
+  };
+  const defaults={start:'Home',destination:'',arrive:'15:00',homeAddress:'',provider:'tomtom',adapterUrl:'',stops:[]};
   let state={...defaults};
-  try { state={...defaults,...JSON.parse(localStorage.getItem(KEY)||'{}'),homeAddress,provider:'tomtom'}; } catch {}
+  try { state={...defaults,...JSON.parse(localStorage.getItem(KEY)||'{}'),provider:'tomtom'}; } catch {}
   delete state.apiKey;
-  if(state.homeCoordinate!==homeCoordinate){
-    delete state.cachedRoute;
-    delete state.journeyTracking;
-    state.homeCoordinate=homeCoordinate;
-  }
+  state.homeAddress=cleanHomeAddress(state.homeAddress);
+  if(!state.homeAddress || !validHomeCoordinate(state.homeCoordinate))delete state.homeCoordinate;
   let trips=[]; try { trips=JSON.parse(localStorage.getItem(TRIPS)||'[]'); if(!Array.isArray(trips)) trips=[]; } catch {}
   const $=id=>document.getElementById(id);
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -21,7 +23,7 @@
   const duration=m=>`${Math.floor(m/60)?`${Math.floor(m/60)}h `:''}${m%60}m`;
   const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch{status('Could not save settings on this device. Check available storage.')}};
   const status=s=>{$('status').textContent=s};
-  const loc=v=>/^home$/i.test(String(v||'').trim())?(state.homeAddress||'Home'):String(v||'').trim();
+  const loc=v=>isHomeAlias(v)?(state.homeAddress||'Home'):String(v||'').trim();
   const shortPlace=value=>/^Current Location \[/.test(String(value))?'Current Location':String(value||'').split(',').slice(0,2).join(',').trim();
   const localStores=[
     {match:/^mowi(?: scotland)?$/i,name:'Mowi Scotland - Lochailort',address:'Mowi Scotland - Lochailort, Inverness-shire, PH38 4LZ'},
@@ -1096,7 +1098,42 @@
   $('saved').onclick=e=>{const del=e.target.dataset.delete,load=e.target.closest('[data-load]')?.dataset.load;if(del!==undefined){trips.splice(+del,1);localStorage.setItem(TRIPS,JSON.stringify(trips));renderTrips();return}if(load===undefined)return;const t=trips[+load];Object.assign(state,{...t,destinationCloses:t.destinationCloses||'',destinationArrivalBy:t.destinationArrivalBy||'',stops:t.stops.map(stop=>({...stop}))});render();void calcRoute()};
   const dialog=$('settings'); $('settings-open').onclick=()=>openSettings();
   function openSettings(){ $('tomtom-key').value=localStorage.getItem('wayfinder.tomtom-key')||''; $('keep-location').checked=Boolean(state.liveLocation); $('home-address').value=state.homeAddress||'';$('provider').value=state.provider||'manual';$('adapter-url').value=state.adapterUrl||'';dialog.showModal() }
-  $('settings-save').onclick=()=>{localStorage.setItem('wayfinder.tomtom-key',$('tomtom-key').value.trim());if($('keep-location').checked){startLocation()}else{stopLocation()}state.adapterUrl=$('adapter-url').value.trim();persist();render();status('Settings saved on this device.');};
+  function updateHomeAddress(value){
+    const next=cleanHomeAddress(value);
+    const previous=state.homeAddress;
+    if(next===previous)return false;
+    state.homeAddress=next;
+    delete state.homeCoordinate;
+    if(previous){
+      selectedPlaces.delete(previous);
+      resolvedPlaceLabels.delete(previous);
+      state.places=Object.fromEntries(selectedPlaces);
+      state.placeLabels=Object.fromEntries(resolvedPlaceLabels);
+    }
+    const journey=[state.start,...state.stops.map(stop=>stop.name),state.destination];
+    if(journey.some(isHomeAlias)){
+      routeRequest++;
+      routeData=undefined;
+      delete state.cachedRoute;
+      departureTracking=newJourneyTracking();
+      departureSample=undefined;
+      state.journeyTracking=departureTracking;
+      state.stops.forEach((stop,index)=>{
+        if(isHomeAlias(journey[index]) || isHomeAlias(stop.name))stop.drive='';
+      });
+      if(isHomeAlias(journey.at(-2)) || isHomeAlias(state.destination))state.destinationDrive='';
+      $('calculate').disabled=false;
+    }
+    return true;
+  }
+  $('settings-save').onclick=()=>{
+    const homeChanged=updateHomeAddress($('home-address').value);
+    localStorage.setItem('wayfinder.tomtom-key',$('tomtom-key').value.trim());
+    if($('keep-location').checked){startLocation()}else{stopLocation()}
+    state.adapterUrl=$('adapter-url').value.trim();
+    persist();render();
+    status(homeChanged?(state.homeAddress?'Home saved on this device. Calculate travel times when ready.':'Home removed from this device. Saved trips are unchanged.'):'Settings saved on this device.');
+  };
   function tomTom(body, signal=AbortSignal.timeout(20000)){
     const key=window.WAYFINDER_TOMTOM_KEY || localStorage.getItem('wayfinder.tomtom-key') || '';
     if(!key)return Promise.resolve(Response.json({error:'Add your TomTom key in Settings.'},{status:503}));
@@ -1133,10 +1170,17 @@
     return fetch(url,{signal,cache:'no-store',credentials:'omit'});
   }
   async function geocode(address){
-    if(address===homeAddress)return homeCoordinate;
+    if(address===state.homeAddress && validHomeCoordinate(state.homeCoordinate))return state.homeCoordinate;
     const current=String(address).match(/^Current Location \[(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)\]$/);
     if(current && Math.abs(Number(current[1]))<=90 && Math.abs(Number(current[2]))<=180)return current[1]+','+current[2];
-    if(selectedPlaces.has(address))return selectedPlaces.get(address);
+    if(selectedPlaces.has(address)){
+      const cached=selectedPlaces.get(address);
+      if(address===state.homeAddress && validHomeCoordinate(cached)){
+        state.homeCoordinate=cached;
+        persist();
+      }
+      return cached;
+    }
     const storeMatch=isMorrisonsSearch(address);
     const r=await tomTom({query:storeMatch?storeSearchName(morrisons):normalisePlaceQuery(address),storeMatch});
     if(!r.ok)throw Error(r.status===401?'TomTom rejected the key. Check its website and product restrictions.':`Place search failed (${r.status})`);
@@ -1154,6 +1198,10 @@
     }
     state.places=Object.fromEntries(selectedPlaces);
     state.placeLabels=Object.fromEntries(resolvedPlaceLabels);
+    if(address===state.homeAddress && validHomeCoordinate(coord)){
+      state.homeCoordinate=coord;
+      persist();
+    }
     return coord;
   }
 
@@ -1196,7 +1244,7 @@
     const names=routeNames();
     if(names.some(name=>!name || name==='Home')){
       $('calculate').disabled=false;
-      status('Add a start address, destination and a place for every stop.');
+      status(!state.homeAddress && names.includes('Home')?'Set Home in Settings or enter an address.':'Add a start address, destination and a place for every stop.');
       return;
     }
     let signature=JSON.stringify(names);
@@ -1224,7 +1272,7 @@
       if(request!==routeRequest || signature!==JSON.stringify(routeNames()))return;
       const labels=names.map(name=>resolvedPlaceLabels.get(name));
       if(labels[0] && !preferredStore(state.start) && !/^home$/i.test(state.start) && !state.start.startsWith('Current Location ['))state.start=labels[0];
-      state.stops.forEach((stop,index)=>{if(labels[index+1] && !preferredStore(stop.name))stop.name=labels[index+1];});
+      state.stops.forEach((stop,index)=>{if(labels[index+1] && !preferredStore(stop.name) && !isHomeAlias(stop.name))stop.name=labels[index+1];});
       if(labels.at(-1) && !preferredStore(state.destination) && !/^home$/i.test(state.destination))state.destination=labels.at(-1);
       signature=JSON.stringify(routeNames());
       const previousTotal=currentRoute()?total():null;
@@ -1480,7 +1528,7 @@
   }
 
   const selectedPlaces=new Map(Object.entries(state.places||{}));
-  selectedPlaces.set(homeAddress,homeCoordinate);
+  if(state.homeAddress && validHomeCoordinate(state.homeCoordinate))selectedPlaces.set(state.homeAddress,state.homeCoordinate);
   const results=document.createElement('div');
   results.id='place-results';
   results.className='place-results';
