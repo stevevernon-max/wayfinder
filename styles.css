@@ -644,3 +644,7 @@ button:focus-visible,a[href]:focus-visible,input:focus-visible,textarea:focus-vi
 @media(max-width:360px){.shell{padding-inline:8px;}#timeline{padding:10px;}#timeline .event{grid-template-columns:63px 20px minmax(0,1fr);gap:5px;}.route-card .stop-row,.route-card .stop-head{grid-template-columns:28px minmax(0,1fr) 48px 32px;gap:3px;}.route-card .actions button{font-size:12px;}}
 @media(min-width:760px){.shell{padding-inline:24px;}#timeline .event{grid-template-columns:82px 22px minmax(0,1fr);gap:12px;}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;}}
+
+/* Distinguish a real checked schedule from an unverified estimate. */
+#journey-status #trip-badge[data-confidence="estimate"]{color:#ffd17d;background:transparent;}
+#journey-status #countdown[data-tone="unknown"],#journey-status #leave-time[data-tone="unknown"],#live-eta[data-tone="unknown"]{color:var(--muted);}

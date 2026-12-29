@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const engine=window.WayfinderEngine;
   const KEY='wayfinder.v1', TRIPS='wayfinder.trips.v1';
   const isHomeAlias=value=>/^home$/i.test(String(value||'').trim());
   const cleanHomeAddress=value=>typeof value==='string' && !isHomeAlias(value)?value.trim():'';
@@ -81,7 +82,7 @@
   let departureTracking=savedTracking?.version===2 && savedTracking.leftAt
     && (!savedTracking.arrivedAt || Date.now()-savedTracking.arrivedAt<3600000)
     ? savedTracking : newJourneyTracking();
-  let departureSample;
+  let departureSample, arrivalSample, stopArrivalSample;
   function beginJourney(route,timestamp){
     if(departureTracking.signature!==route.signature)departureTracking=newJourneyTracking(route.signature);
     departureTracking.leftAt=timestamp;
@@ -90,7 +91,7 @@
   }
   function trackDeparture(position){
     const route=currentRoute();
-    if(!route || Date.now()-position.timestamp>30000 || position.coords.accuracy>30)return;
+    if(!route || !planValid() || engine.gpsQuality(position)!=='good')return;
     if(departureTracking.signature!==route.signature){
       if(departureTracking.leftAt){
         departureTracking.signature=route.signature;
@@ -106,7 +107,17 @@
     const startDistance=distanceTo(route.coords[0]);
     if(departureTracking.leftAt){
       if(departureTracking.manualRewind)return;
-      if(!departureTracking.arrivedAt && distanceTo(route.coords.at(-1))+fix.accuracy<=120){
+      const nearFinal=(!Number.isFinite(fix.speed) || fix.speed<=3) && !departureTracking.arrivedAt && !departureTracking.manualStop &&
+        (departureTracking.liveLeg||0)>=state.stops.length &&
+        position.timestamp-departureTracking.leftAt>=20000 &&
+        distanceTo(route.coords.at(-1))+fix.accuracy<=120;
+      if(!nearFinal){arrivalSample=undefined;return;}
+      const previous=arrivalSample;
+      if(!previous || previous.tracking!==departureTracking || position.timestamp-previous.timestamp>30000){
+        arrivalSample={tracking:departureTracking,timestamp:position.timestamp};return;
+      }
+      if(position.timestamp-previous.timestamp>=5000){
+        arrivalSample=undefined;
         departureTracking.arrivedAt=position.timestamp;
         delete departureTracking.manualStop;
         departureTracking.completedMargin=departureTracking.targetArrival
@@ -160,14 +171,22 @@
   function detectStopArrival(position){
     const route=currentRoute(),tracking=departureTracking;
     if(!route || !tracking.leftAt || tracking.arrivedAt || tracking.signature!==route.signature
-      || tracking.manualStop || position.coords.accuracy>50 || Date.now()-position.timestamp>30000)return;
+      || tracking.manualStop || !['good','fair'].includes(engine.gpsQuality(position)) || position.coords.accuracy>50)return;
     const index=tracking.liveLeg||0;
     if(index>=state.stops.length || !n(state.stops[index].stay))return;
     const point=route.coords[index+1];
     if(!point)return;
     const [latitude,longitude]=point.split(',').map(Number);
     if(!Number.isFinite(latitude)||!Number.isFinite(longitude))return;
-    if(metresBetween(position.coords,{latitude,longitude})<=50)recordStop(index,position,true);
+    const nearby=metresBetween(position.coords,{latitude,longitude})+position.coords.accuracy<=85;
+    if(!nearby || (Number.isFinite(position.coords.speed) && position.coords.speed>3)){
+      stopArrivalSample=undefined;return;
+    }
+    const previous=stopArrivalSample;
+    if(!previous || previous.tracking!==tracking || previous.index!==index || position.timestamp-previous.timestamp>30000){
+      stopArrivalSample={tracking,index,timestamp:position.timestamp};return;
+    }
+    if(position.timestamp-previous.timestamp>=5000){stopArrivalSample=undefined;recordStop(index,position,true);}
   }
   let parkedDepartureSample;
   function detectStopDeparture(position){
@@ -209,7 +228,21 @@
   }
   const weather=new Map();
   const total=()=>state.stops.reduce((a,s)=>a+n(s.drive)+n(s.stay),0)+n(state.destinationDrive);
-  function departure(){const now=new Date(),d=new Date();d.setHours(0,0,0,0);d.setMinutes(mins(state.arrive));if(d.getTime()<=now.getTime())d.setDate(d.getDate()+1);return new Date(d.getTime()-total()*60000)}
+  function planValid(){return engine.validatePlan(routeNames(),state.stops,state.destinationDrive,state.arrive);}
+  function plannedTarget(){
+    const now=Date.now(), signature=JSON.stringify([routeNames(),state.arrive]);
+    const saved=state.plannedTarget;
+    if(saved?.signature===signature && Number.isFinite(saved.timestamp) && saved.timestamp>=now-86400000)return saved.timestamp;
+    const timestamp=engine.arrivalTarget(state.arrive,now)??now;
+    if(planValid()){state.plannedTarget={signature,timestamp};persist();}
+    return timestamp;
+  }
+  function departure(){return new Date(plannedTarget()-total()*60000);}
+  function routeConfidence(now=Date.now()){
+    const route=currentRoute();
+    if(!route || !Number.isFinite(route.checkedAt))return 'estimate';
+    return now-route.checkedAt<=30*60000 && route.forecastReliable!==false?'checked':'estimate';
+  }
   function renderStops(){ $('stops').innerHTML=(state.stops.length ? '<div class="stop-head" aria-hidden="true"><span></span><span>Stops</span><span>Stay</span></div>' : '')+state.stops.map((s,i)=>`<div class="stop-row" data-i="${i}"><button type="button" class="reorder" data-reorder="${i}" aria-label="Reorder stop ${i+1}. Drag or use the up and down arrow keys." title="Drag to reorder">≡</button><div class="stop-place"><a class="map-link" data-map="${i}" aria-label="Open stop ${i+1} in Apple Maps"></a><textarea rows="2" autocomplete="off" data-field="name" aria-label="Stop ${i+1}" placeholder="Stop ${i+1}">${esc(shortPlace(s.name))}</textarea></div><select class="stop-time stay-time" data-field="stay" aria-label="Stay minutes at stop ${i+1}">${Array.from({length:61},(_,k)=>k*5).map(v=>`<option value="${v}" ${n(s.stay)===v?'selected':''}>${v}</option>`).join('')}</select><button class="remove" data-remove="${i}" aria-label="Remove stop">×</button></div>`).join(''); }
   function render(){
     closeLookup();
@@ -228,7 +261,7 @@
     const [hour, minute]=state.arrive.split(':');
     $('arrive-open').innerHTML='Arrive by <b>'+esc(hour)+':'+esc(minute)+'</b>';
     $('arrive-open').setAttribute('aria-label', 'Arrive by '+state.arrive+', change time');
-    $('total-time').textContent=total()?duration(total()):'—';
+    $('total-time').textContent=planValid()?duration(total()):'—';
     $('drive-time').textContent=duration(driving);
     $('stay-time').textContent=duration(staying);
     renderTimeline();
@@ -287,6 +320,7 @@
   }
   function renderTimeline(){
     if(!state.destination.trim()){ timelineEvents=[]; $('timeline').innerHTML='<div class="empty">Add a destination to see your plan.</div>'; return; }
+    if(!planValid()){timelineEvents=[];$('timeline').innerHTML='<div class="empty">Complete every stop and update travel times to see your plan.</div>';return;}
     const start=departureTracking.targetArrival && departureTracking.signature===JSON.stringify(routeNames()) ? departureTracking.targetArrival-total()*60000 : departure().getTime();
     let time=start;
     const names=routeNames();
@@ -486,10 +520,7 @@
     const fix=position.coords;
     const now=Date.now();
     const previous=lastLiveRequest;
-    if(liveRequestPending || (previous?.route===route && now-previous.time<60000))return;
-    if(previous?.route===route && previous.leg===leg && now-previous.time<180000
-      && 111000*Math.hypot(fix.latitude-previous.latitude,
-        (fix.longitude-previous.longitude)*Math.cos(fix.latitude*Math.PI/180))<500)return;
+    if(document.hidden || navigator.onLine===false || liveRequestPending || (previous && now-previous.time<5*60000))return;
     const tracking=departureTracking;
     lastLiveRequest={route,leg,time:now,latitude:fix.latitude,longitude:fix.longitude};
     liveRequestPending=true;
@@ -569,9 +600,9 @@
   function drawProgress(){
     const rows=$('timeline').querySelectorAll('.event');
     const now=Date.now();
-    const route=currentRoute();
+    const route=planValid()?currentRoute():null;
     const tracking=route && departureTracking.signature===route.signature && departureTracking.leftAt && !departureTracking.arrivedAt;
-    const fresh=gpsFix && now-gpsFix.timestamp<30000 && gpsFix.coords.accuracy<=65;
+    const fresh=['good','fair'].includes(engine.gpsQuality(gpsFix,now));
     const previous=departureTracking.liveLeg||0;
     let best;
     let liveEta=null;
@@ -586,7 +617,7 @@
       const candidates=paths.map((points,i)=>{
         const match=roadProgress(points,gpsFix.coords);
         return match && {i,...match};
-      }).filter(match=>match && (departureTracking.manualRewind?match.i===previous:match.i>=previous)).sort((a,b)=>a.distance-b.distance);
+      }).filter(match=>match && (departureTracking.manualRewind?match.i===previous:match.i>=previous && !state.stops.slice(previous,match.i).some(stop=>n(stop.stay)>0))).sort((a,b)=>a.distance-b.distance);
       const closest=candidates[0];
       const current=candidates.find(match=>match.i===previous);
       best=current && closest && current.distance<=closest.distance+Math.max(25,gpsFix.coords.accuracy)
@@ -596,21 +627,22 @@
       if(!nearby)best=current||best;
       if(best && timelineEvents[best.i+1]){
         const {i,progress}=best;
-        if(nearby)departureTracking.liveLeg=i;
+        // Do not skip a planned stay just because a later leg shares the same road.
+        if(nearby && !state.stops.slice(previous,i).some(stop=>n(stop.stay)>0))departureTracking.liveLeg=i;
         const next=timelineEvents[i+1];
         const drive=n(i<state.stops.length?state.stops[i].drive:state.destinationDrive)*60000;
         const stays=state.stops.slice(i).reduce((sum,stop)=>sum+n(stop.stay),0)*60000;
         const plannedRemaining=Math.max(0,timelineEvents.at(-1).time-next.forecastTime)+(1-progress)*drive;
         const rejoinTime=nearby?0:best.distance/8*1000;
         const estimate=liveEstimate;
-        const routed=!nearby && estimate?.route===route && estimate.tracking===departureTracking
-          && estimate.leg===i && now-estimate.time<180000;
-        liveEta=now+(routed?estimate.seconds*1000+stays:plannedRemaining+rejoinTime);
+        const routed=estimate?.route===route && estimate.tracking===departureTracking
+          && estimate.leg===i && now-estimate.time<10*60000;
+        liveEta=routed?Math.max(now,estimate.time+estimate.seconds*1000)+stays:now+plannedRemaining+rejoinTime;
         const target=departureTracking.targetArrival||timelineEvents.at(-1).time;
         arrivalMargin=Math.round((target-liveEta)/60000);
         $('gps-status').textContent=nearby ? Math.round(progress*100)+'% of current leg'
           : routed ? 'Off route · ETA via remaining stops' : 'Off route · approximate ETA while checking roads';
-        if(!nearby)refreshLiveEstimate(route,i,gpsFix);
+        refreshLiveEstimate(route,i,gpsFix);
       }
     }
     if(atStop){
@@ -801,7 +833,7 @@
     $('journey-status').dataset.phase=arrived?'arrived':underway?(departureTracking.manualStop?'parked':'driving'):'planned';
     $('planned-status').hidden=underway;
     $('live-journey').hidden=!underway;
-    const route=currentRoute();
+    const route=planValid()?currentRoute():null;
     const atStop=route && departureTracking.manualStop?.signature===route.signature;
     $('advance-stop').hidden=!underway || Boolean(arrived) || !route || (!atStop && (departureTracking.liveLeg||0)>=state.stops.length);
     $('advance-stop').textContent=atStop?'Leave stop':'At stop';
@@ -825,13 +857,15 @@
     }
     $('margin-label').textContent=arrivalMargin===null?'ETA pending':arrivalMargin===0?'On time':arrivalMargin<0?'Late by':'Early by';
     $('live-margin').dataset.tone=arrivalMargin===null?'unknown':arrivalMargin<0?'late':'early';
-    $('gps-reading').textContent=gpsFix ? 'GPS ±'+Math.round(gpsFix.coords.accuracy)+' m' : 'No GPS reading';
+    const quality=engine.gpsQuality(gpsFix,now);
+    $('gps-reading').textContent=gpsFix ? (quality==='stale'?'GPS stale':quality==='poor'?'Weak GPS':'GPS')+' ±'+Math.round(gpsFix.coords.accuracy)+' m' : 'No GPS reading';
     const leave=departure();
     if(underway)clearWalkBackProgress();
-    const walk=!underway && total()>0 ? startWalkBack(route,gpsFix,now) : null;
+    const hasPlan=planValid();
+    const walk=!underway && hasPlan ? startWalkBack(route,gpsFix,now) : null;
     const deadline=leave.getTime()-(walk?.milliseconds ?? 0);
     const seconds=Math.ceil(Math.abs(deadline-now)/1000);
-    const late=!underway && total()>0 && deadline<now;
+    const late=!underway && hasPlan && deadline<now;
     $('timeline').classList.toggle('departure-overdue',late);
     $('count-label').textContent=walk?(late?'WALK BACK OVERDUE':'WALK BACK IN'):(late?'LATE BY':'SET OFF IN');
     const startAway=$('start-away');
@@ -845,29 +879,31 @@
       $('walk-back-progress').value=percent;
       $('gps-status').textContent='Away from start';
     }
-    const hasPlan=total()>0;
+    const confidence=routeConfidence(now);
     const target=new Date(leave.getTime()+total()*60000);
     const tomorrow=new Date(now);
     tomorrow.setDate(tomorrow.getDate()+1);
-    $('trip-title').textContent=!hasPlan?'Plan your trip':target.toDateString()===tomorrow.toDateString()?'Tomorrow’s trip':'Today’s trip';
+    $('trip-title').textContent=!hasPlan?'Plan your trip':target.toDateString()===tomorrow.toDateString()?'Tomorrow’s trip':target.toDateString()===new Date(now).toDateString()?'Today’s trip':'Planned trip';
     $('trip-badge').hidden=!hasPlan;
-    $('trip-badge').textContent=late?'Running late':'On schedule';
+    $('trip-badge').dataset.confidence=confidence;
+    $('trip-badge').textContent=confidence!=='checked'?(late?'Estimated late':'Estimate · refresh'):late?'Running late':'On schedule';
     $('trip-arrive').textContent=state.arrive;
     $('trip-total').textContent=hasPlan?duration(total()):'—';
-    const tone=late?'late':total()?'early':'unknown';
+    const tone=!hasPlan?'unknown':late?'late':confidence==='checked'?'early':'unknown';
     $('leave-time').dataset.tone=tone;
     $('countdown').dataset.tone=tone;
     const journeyLate=late || (underway && arrivalMargin<0);
-    $('live-eta').dataset.tone=journeyLate?'late':'early';
-    $('timeline').dataset.tone=journeyLate?'late':'early';
+    $('live-eta').dataset.tone=journeyLate?'late':arrivalMargin===null?'unknown':'early';
+    $('timeline').dataset.tone=journeyLate?'late':hasPlan && confidence==='checked'?'early':'unknown';
     $('journey-status').dataset.tone=$('timeline').dataset.tone;
     const lateMinutes=underway ? Math.max(0,-(arrivalMargin ?? 0)) : late?(now-deadline)/60000:0;
     $('journey-status').dataset.lateness=lateMinutes>15?'red':lateMinutes>0?'amber':'none';
     if(!$('gps-status').textContent)$('gps-status').textContent=gpsFix?'GPS ready':'Waiting for GPS';
-    $('gps-status').dataset.signal=gpsFix && now-gpsFix.timestamp<30000 && gpsFix.coords.accuracy<=65?'ok':'issue';
-    $('leave-time').textContent=total()?clock(leave.getHours()*60+leave.getMinutes()):'—:—';
+    $('gps-status').dataset.signal=['good','fair'].includes(quality)?'ok':'issue';
+    if(!underway && gpsFix && quality==='stale')$('gps-status').textContent='Waiting for fresh GPS';
+    $('leave-time').textContent=hasPlan?clock(leave.getHours()*60+leave.getMinutes()):'—:—';
     const countdown=$('countdown');
-    if(!total()) countdown.textContent='—';
+    if(!hasPlan) countdown.textContent='—';
     else if(seconds<60) countdown.textContent=seconds+'s';
     else {
       const major=Math.floor(seconds/3600)+'h '+Math.floor(seconds%3600/60)+'m';
@@ -898,6 +934,11 @@
   $('departure-action').addEventListener('click',changeDepartureStatus);
   for(const field of ['start','destination']){
     $(field).addEventListener('input', event=>{
+      if(state[field]!==event.target.value){
+        if(field==='start'){if(state.stops.length)state.stops[0].drive='';else state.destinationDrive='';}
+        else state.destinationDrive='';
+        $('destination-drive').value=state.destinationDrive??'';
+      }
       state[field]=event.target.value;
       if(field==='destination'){state.destinationCloses='';state.destinationArrivalBy='';}
       updatePlan();
@@ -924,6 +965,11 @@
     const field=event.target.dataset.field;
     if(!row || !field)return;
     const stop=state.stops[Number(row.dataset.i)];
+    if(field==='name' && stop.name!==event.target.value){
+      stop.drive='';
+      const following=state.stops[Number(row.dataset.i)+1];
+      if(following)following.drive='';else state.destinationDrive='';
+    }
     stop[field]=event.target.value;
     if(field==='name'){delete stop.closes;delete stop.arrivalBy;}
     updatePlan();
@@ -964,13 +1010,16 @@
   };
   arrivalDialog.addEventListener('submit',event=>{
     if(event.submitter?.value!=='done')return;
+    delete state.plannedTarget;
     state.arrive=[hourWheel.value(),minuteWheel.value()].map(value=>String(value).padStart(2,'0')).join(':');
     if(departureTracking.leftAt && !departureTracking.arrivedAt){
       const target=new Date(departureTracking.targetArrival||Date.now());
       target.setHours(Math.floor(mins(state.arrive)/60),mins(state.arrive)%60,0,0);
       departureTracking.targetArrival=target.getTime();
     }
+    if(routeData)routeData.checkedAt=0;
     updatePlan();
+    if(routeNames().every(name=>name && name!=='Home'))void calcRoute();
   });
   $('stops').addEventListener('click',event=>{
     const button=event.target.closest('[data-remove]');
@@ -979,6 +1028,7 @@
     const stop=state.stops[index];
     if(stop && confirm('Remove '+(stop.name || 'this stop')+'?')){
       state.stops.splice(index,1);
+      if(state.stops[index])state.stops[index].drive='';else state.destinationDrive='';
       render();
     }
   });
@@ -1032,8 +1082,8 @@
     const from=Number(event.target.dataset.reorder);
     moveStop(from,from+(event.key==='ArrowUp'?-1:1));
   });
-  $('add-stop').onclick=()=>{state.stops.push({name:'',drive:'',stay:20});render();$('stops').lastElementChild?.querySelector('[data-field=name]')?.focus()};
-  $('clear-plan').onclick=()=>{if(!confirm('Clear this journey? Saved trips will stay.'))return;departureTracking=newJourneyTracking();state={...state,journeyTracking:departureTracking,start:state.homeAddress?'Home':'',destination:'',destinationDrive:'',destinationCloses:'',destinationArrivalBy:'',stops:[]};render();status('Journey cleared.')};
+  $('add-stop').onclick=()=>{state.stops.push({name:'',drive:'',stay:20});state.destinationDrive='';render();$('stops').lastElementChild?.querySelector('[data-field=name]')?.focus()};
+  $('clear-plan').onclick=()=>{if(!confirm('Clear this journey? Saved trips will stay.'))return;departureTracking=newJourneyTracking();routeData=undefined;delete state.cachedRoute;delete state.plannedTarget;state={...state,journeyTracking:departureTracking,start:state.homeAddress?'Home':'',destination:'',destinationDrive:'',destinationCloses:'',destinationArrivalBy:'',stops:[]};render();status('Journey cleared.')};
   function readImportedTrip(trip){
     const text=value=>typeof value==='string' && value.length<=2000;
     const time=value=>value==='' || ((typeof value==='number' || typeof value==='string') && Number.isFinite(Number(value)) && Number(value)>=0 && Number(value)<=525600);
@@ -1095,7 +1145,7 @@
     }
   };
   $('save-trip').onclick=()=>{if(!state.destination.trim()){status('Add a destination before saving this trip.');return}const name=$('trip-name').value.trim()||`${loc(state.destination)} trip`;trips=trips.filter(t=>t.name!==name.trim());trips.push({name:name.trim(),start:state.start,destination:state.destination,arrive:state.arrive,stops:state.stops.map(s=>({...s})),destinationDrive:state.destinationDrive||'',destinationCloses:state.destinationCloses||'',destinationArrivalBy:state.destinationArrivalBy||''});try{localStorage.setItem(TRIPS,JSON.stringify(trips))}catch{status('Could not save this trip in browser storage.');return}$('trip-name').value='';renderTrips();status(`Saved “${name.trim()}”.`)};
-  $('saved').onclick=e=>{const del=e.target.dataset.delete,load=e.target.closest('[data-load]')?.dataset.load;if(del!==undefined){trips.splice(+del,1);localStorage.setItem(TRIPS,JSON.stringify(trips));renderTrips();return}if(load===undefined)return;const t=trips[+load];Object.assign(state,{...t,destinationCloses:t.destinationCloses||'',destinationArrivalBy:t.destinationArrivalBy||'',stops:t.stops.map(stop=>({...stop}))});render();void calcRoute()};
+  $('saved').onclick=e=>{const del=e.target.dataset.delete,load=e.target.closest('[data-load]')?.dataset.load;if(del!==undefined){trips.splice(+del,1);localStorage.setItem(TRIPS,JSON.stringify(trips));renderTrips();return}if(load===undefined)return;const t=trips[+load];delete state.plannedTarget;Object.assign(state,{...t,destinationCloses:t.destinationCloses||'',destinationArrivalBy:t.destinationArrivalBy||'',stops:t.stops.map(stop=>({...stop}))});render();void calcRoute()};
   const dialog=$('settings'); $('settings-open').onclick=()=>openSettings();
   function openSettings(){ $('tomtom-key').value=localStorage.getItem('wayfinder.tomtom-key')||''; $('keep-location').checked=Boolean(state.liveLocation); $('home-address').value=state.homeAddress||'';$('provider').value=state.provider||'manual';$('adapter-url').value=state.adapterUrl||'';dialog.showModal() }
   function updateHomeAddress(value){
@@ -1135,7 +1185,7 @@
     status(homeChanged?(state.homeAddress?'Home saved on this device. Calculate travel times when ready.':'Home removed from this device. Saved trips are unchanged.'):'Settings saved on this device.');
   };
   function tomTom(body, signal=AbortSignal.timeout(20000)){
-    const key=window.WAYFINDER_TOMTOM_KEY || localStorage.getItem('wayfinder.tomtom-key') || '';
+    const key=localStorage.getItem('wayfinder.tomtom-key') || window.WAYFINDER_TOMTOM_KEY || '';
     if(!key)return Promise.resolve(Response.json({error:'Add your TomTom key in Settings.'},{status:503}));
   const coordinate = value => typeof value === 'string' && /^-?\d{1,3}(?:\.\d+)?,-?\d{1,3}(?:\.\d+)?$/.test(value);
   let url;
@@ -1158,6 +1208,7 @@
     url = new URL('https://api.tomtom.com/routing/1/calculateRoute/' + body.coords.join(':') + '/json');
     url.searchParams.set('traffic', body.pedestrian ? 'false' : 'true');
     url.searchParams.set('routeType', 'fastest');
+    if(body.departAt && !body.pedestrian)url.searchParams.set('departAt',body.departAt);
     if(body.pedestrian)url.searchParams.set('travelMode','pedestrian');
     else url.searchParams.set('computeTravelTimeFor', 'all');
     if (body.chargerDrive) url.searchParams.set('routeRepresentation', 'summaryOnly');
@@ -1222,20 +1273,23 @@
         : categories[incident?.simpleCategory];
     });
   }
-  const trafficRefreshInterval=30*60*1000;
+  let lastRouteAttempt=0;
   function refreshJourneyTraffic(){
-    const {leftAt,arrivedAt,lastTrafficRequestAt}=departureTracking;
-    if(!leftAt || arrivedAt || document.hidden || navigator.onLine===false || $('calculate').disabled)return;
-    if(Date.now()-Math.max(leftAt,lastTrafficRequestAt||0)<trafficRefreshInterval)return;
+    const {leftAt,arrivedAt}=departureTracking;
+    if(arrivedAt || document.hidden || navigator.onLine===false || $('calculate').disabled || !(localStorage.getItem('wayfinder.tomtom-key')||window.WAYFINDER_TOMTOM_KEY))return;
     if(routeNames().some(name=>!name || name==='Home'))return;
+    const route=currentRoute();
+    const delayMinutes=(route?.delays||[]).reduce((sum,delay)=>sum+delay,0);
+    const minutesToDeparture=(departure().getTime()-Date.now())/60000;
+    const interval=engine.refreshInterval({underway:Boolean(leftAt),minutesToDeparture,delayMinutes});
+    if(Date.now()-Math.max(lastRouteAttempt,route?.checkedAt||0)<interval)return;
     void calcRoute();
   }
-
-  let lastRouteAttempt=0;
   function refreshRouteOnOpen(){
     if(document.hidden || navigator.onLine===false || $('calculate').disabled)return;
     if(Date.now()-lastRouteAttempt<30000 || routeNames().some(name=>!name || name==='Home'))return;
-    void calcRoute();
+    const route=currentRoute();
+    if(!route || !route.checkedAt || Date.now()-route.checkedAt>5*60000)void calcRoute();
   }
 
   let routeRequest=0;
@@ -1263,10 +1317,32 @@
         const name=names[index];
         if(!coords[index] || (!selectedPlaces.has(name) && !resolvedPlaceLabels.has(name)))coords[index]=await geocode(name);
       }
-      const response=await tomTom({coords});
-      if(!response.ok)throw Error('TomTom routing failed ('+response.status+').');
-      const data=await response.json();
-      const route=data.routes?.[0];
+      if(request!==routeRequest || signature!==JSON.stringify(routeNames()))return;
+      const expectedArrival=state.arrive;
+      const ongoing=Boolean(departureTracking.leftAt && !departureTracking.arrivedAt);
+      const stayMinutes=state.stops.reduce((sum,stop)=>sum+n(stop.stay),0);
+      const targetArrival=plannedTarget();
+      let plannedDeparture=!ongoing && planValid()?engine.forecastDeparture(targetArrival,total()):null;
+      async function getRoute(departAt){
+        const response=await tomTom({coords,departAt});
+        if(!response.ok)throw Error('TomTom routing failed ('+response.status+').');
+        const result=(await response.json()).routes?.[0];
+        if(result?.legs?.length!==names.length-1 || result.legs.some(leg=>!Number.isFinite(leg.summary?.travelTimeInSeconds)))throw Error('TomTom returned an incomplete route.');
+        return result;
+      }
+      let route, forecastReliable=true;
+      try{route=await getRoute(plannedDeparture);}catch(error){
+        if(!plannedDeparture)throw error;
+        route=await getRoute(null);plannedDeparture=null;forecastReliable=false;
+      }
+      if(!ongoing){
+        const estimatedMinutes=stayMinutes+route.legs.reduce((sum,leg)=>sum+Math.round(leg.summary.travelTimeInSeconds/60),0);
+        const refined=engine.forecastDeparture(targetArrival,estimatedMinutes);
+        if(refined && (!plannedDeparture || Math.abs(Date.parse(refined)-Date.parse(plannedDeparture))>=10*60000)){
+          try{route=await getRoute(refined);plannedDeparture=refined;forecastReliable=true;}catch{forecastReliable=false;}
+        }
+      }
+      if(state.arrive!==expectedArrival)return;
       const legs=route?.legs;
       if(legs?.length!==names.length-1 || legs.some(leg=>!Number.isFinite(leg.summary?.travelTimeInSeconds)))throw Error('TomTom returned an incomplete route.');
       if(request!==routeRequest || signature!==JSON.stringify(routeNames()))return;
@@ -1279,18 +1355,22 @@
       const minutes=leg=>Math.max(0,Math.round(leg.summary.travelTimeInSeconds/60));
       state.stops.forEach((stop,index)=>{stop.drive=minutes(legs[index]);});
       state.destinationDrive=minutes(legs.at(-1));
-      routeData={signature,coords,distanceMetres:legs.reduce((sum,leg)=>sum+(leg.summary.lengthInMeters||0),0),reasons:trafficReasons(route),paths:legs.map(leg=>leg.points),delays:legs.map(leg=>Math.ceil(Math.max(0,leg.summary.trafficDelayInSeconds||0)/60))};
+      routeData={signature,coords,checkedAt:Date.now(),plannedDeparture,forecastReliable,distanceMetres:legs.reduce((sum,leg)=>sum+(leg.summary.lengthInMeters||0),0),reasons:trafficReasons(route),paths:legs.map(leg=>leg.points),delays:legs.map(leg=>Math.ceil(Math.max(0,leg.summary.trafficDelayInSeconds||0)/60))};
       state.cachedRoute=routeData;
+      if(!ongoing)state.plannedTarget={signature:JSON.stringify([routeNames(),state.arrive]),timestamp:targetArrival};
       if(gpsFix)trackDeparture(gpsFix);
       state.journeyTracking=departureTracking;
       render();
       const checkedAt=new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
       const change=previousTotal===null?0:total()-previousTotal;
       const difference=change===0?'': ' · Drive estimate '+Math.abs(change)+' min '+(change>0?'longer':'shorter');
-      status('TomTom traffic checked at '+checkedAt+difference);
+      status((forecastReliable?'TomTom traffic checked at ':'Traffic estimate · future forecast unavailable · ')+checkedAt+(plannedDeparture?' · planned departure':'')+difference);
       void loadWeather(coords);
     }catch(error){
-      if(request===routeRequest)status((error.message||'Travel times unavailable.')+' Existing times kept.');
+      if(request===routeRequest){
+        if(currentRoute()){routeData.forecastReliable=false;persist();tick();}
+        status((error.message||'Travel times unavailable.')+' Existing times kept as estimates.');
+      }
     }finally{
       if(request===routeRequest)button.disabled=false;
     }
@@ -1656,7 +1736,7 @@
   let gpsRequestPending=false, gpsSession=0;
   const gpsOptions={enableHighAccuracy:true,maximumAge:0,timeout:12000};
   function receiveLocation(position){
-    if(gpsFix && position.timestamp<gpsFix.timestamp)return;
+    if(engine.gpsQuality(position)==='stale' || (gpsFix && position.timestamp<=gpsFix.timestamp))return;
     state.liveLocation=true;
     gpsFix=position;
     trackDeparture(position);
@@ -1675,6 +1755,7 @@
   }
   function stopLocation(){
     gpsSession++;
+    gpsRequestPending=false;
     if(gpsWatch!==undefined)navigator.geolocation.clearWatch(gpsWatch);
     gpsWatch=undefined;
     gpsFix=undefined;
@@ -1688,11 +1769,9 @@
     gpsRequestPending=true;
     const session=gpsSession;
     navigator.geolocation.getCurrentPosition(position=>{
-      gpsRequestPending=false;
-      if(session===gpsSession)receiveLocation(position);
+      if(session===gpsSession){gpsRequestPending=false;receiveLocation(position);}
     },error=>{
-      gpsRequestPending=false;
-      if(session===gpsSession)locationError(error);
+      if(session===gpsSession){gpsRequestPending=false;locationError(error);}
     },gpsOptions);
   }
   function startLocation(){
@@ -1730,6 +1809,7 @@
     }
   });
   function retryGps(){
+    gpsRequestPending=false;
     if(gpsWatch!==undefined)navigator.geolocation.clearWatch(gpsWatch);
     gpsWatch=undefined;
     startLocation();

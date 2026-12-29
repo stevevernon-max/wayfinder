@@ -1,0 +1,41 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const e=require('../journey-engine.js');
+const n=Date.parse('2026-12-29T10:00:00Z');
+test('empty destination and empty stop cannot form a valid schedule',()=>{
+  assert.equal(e.validatePlan(['Fort William','','Mallaig'],[{stay:20,drive:15}],40,'15:00'),false);
+  assert.equal(e.validatePlan(['Fort William',''],[{stay:20,drive:''}],undefined,'15:00'),false);
+});
+test('unresolved Home cannot form a valid schedule',()=>assert.equal(e.validatePlan(['Home','Mallaig'],[],40,'15:00'),false));
+test('all drive legs must have explicit durations',()=>{
+  assert.equal(e.validatePlan(['Fort William','Glenfinnan','Mallaig'],[{stay:20,drive:15}],'','15:00'),false);
+  assert.equal(e.validatePlan(['Fort William','Glenfinnan','Mallaig'],[{stay:20,drive:15}],40,'15:00'),true);
+  assert.equal(e.validMinutes(0),true);
+  for(const value of [null,undefined,'',-1,Infinity,NaN])assert.equal(e.validMinutes(value),false);
+});
+test('arrival time must be valid',()=>assert.equal(e.validatePlan(['A','B'],[],10,'25:00'),false));
+test('arrival date rolls to tomorrow only for a newly selected passed time',()=>{
+  assert.equal(e.arrivalTarget('15:00',n),Date.parse('2026-12-29T15:00:00Z'));
+  assert.equal(e.arrivalTarget('09:00',n),Date.parse('2026-12-30T09:00:00Z'));
+});
+test('forecast date includes driving and dwell times; never request past departure',()=>{
+  assert.equal(e.forecastDeparture(e.arrivalTarget('15:00',n),120,n),'2026-12-29T13:00:00.000Z');
+  assert.equal(e.forecastDeparture(e.arrivalTarget('10:15',n),30,n),null);
+});
+test('GPS freshness and accuracy are validated independently',()=>{
+  const fix=(accuracy,timestamp=n)=>({coords:{latitude:56,longitude:-5,accuracy},timestamp});
+  assert.equal(e.gpsQuality(fix(10),n),'good');
+  assert.equal(e.gpsQuality(fix(50),n),'fair');
+  assert.equal(e.gpsQuality(fix(100),n),'poor');
+  assert.equal(e.gpsQuality(fix(10,n-30000),n),'stale');
+  assert.equal(e.gpsQuality(fix(10,n+6000),n),'stale');
+  assert.equal(e.gpsQuality(fix(-1),n),'stale');
+  assert.equal(e.gpsQuality(undefined,n),'stale');
+});
+test('traffic refresh is adaptive and bounded',()=>{
+  assert.equal(e.refreshInterval({underway:true,delayMinutes:5}),300000);
+  assert.equal(e.refreshInterval({underway:true,delayMinutes:0}),600000);
+  assert.equal(e.refreshInterval({underway:false,minutesToDeparture:30}),600000);
+  assert.equal(e.refreshInterval({underway:false,minutesToDeparture:120}),1200000);
+  assert.equal(e.refreshInterval({underway:false,minutesToDeparture:240}),1800000);
+});
