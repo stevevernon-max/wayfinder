@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Wayfinder">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./road-mark-180.png">
-  <link rel="stylesheet" href="styles.css?v=97">
+  <link rel="stylesheet" href="styles.css?v=98">
   <title>Wayfinder · Journey planner</title>
 </head>
 <body>
@@ -46,12 +46,6 @@
       </div>
       <div class="journey-clock" id="planned-clock"><strong id="countdown" role="timer">—</strong><small id="count-label">SET OFF IN</small></div>
     </section>
-    <section id="route-tracker" class="wf-tracker" aria-label="Journey progress" hidden>
-      <div id="tracker-track" class="wf-track" role="img" aria-label="Journey progress">
-        <div class="wf-track-line"><span id="tracker-fill"></span><span id="tracker-dot" hidden></span></div>
-        <div id="tracker-points" class="wf-track-points" aria-hidden="true"></div>
-      </div>
-    </section>
     <section id="next-stop-card" class="wf-next-card card" aria-label="Next stop" hidden>
       <div class="wf-next-head"><div><span id="next-stop-label">Next stop</span><strong id="live-stop">Waiting for live progress</strong></div><span class="trip-badge" id="parked-badge" hidden>Parked</span></div>
       <div class="wf-next-metrics" id="next-stop-metrics">
@@ -71,7 +65,7 @@
         <strong id="car-warning" role="status" hidden></strong></div>
     </section>
     <details id="journey-panel" class="wf-timeline-panel card" hidden>
-      <summary><span>Planned timeline</span><small id="timeline-count"></small></summary>
+      <summary><span id="timeline-title">Planned timeline</span><small id="timeline-count"></small></summary>
       <section class="timeline" id="timeline" aria-label="Timeline"></section>
     </details>
     <section class="wf-data-status" aria-label="Data status">
@@ -84,7 +78,7 @@
       <div class="place-row endpoint-row"><label for="start">Start</label><div class="place-box"><a class="map-link" data-map="start" aria-label="Open start in Apple Maps"></a><input id="start" placeholder="Home" autocomplete="off"><button type="button" class="text-btn" id="use-current-location" aria-label="Current Location">⌖</button></div></div>
       <div id="stops"></div>
         <div class="place-row endpoint-row"><label for="destination">End</label><div class="place-box"><a class="map-link" data-map="destination" aria-label="Open End in Apple Maps"></a><input id="destination" placeholder="Where to?" autocomplete="off"><button type="button" id="destination-clear" aria-label="Clear End" hidden>×</button><input id="destination-drive" class="stop-time" type="hidden" min="0" inputmode="numeric" placeholder="min" aria-label="Drive minutes to End"><button id="arrive-open" aria-haspopup="dialog"></button></div></div>
-      <div class="actions"><button class="text-btn" id="add-stop" aria-label="Add stop">+ Stop</button><button class="text-btn" id="stop-on-route" aria-haspopup="dialog">+ Stop on route</button><button class="text-btn" id="ev-lookup"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m13 2-9 12h7l-1 8 10-12h-7z"/></svg> EV chargers</button><button class="text-btn" id="toilet-lookup" aria-label="Public toilets"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" style="vertical-align:middle"><circle cx="12" cy="4" r="2.5"/><path d="M8 8h8v8h-2v6h-1.5v-6h-1v6H10v-6H8z"/></svg> Toilets</button></div>
+      <div class="actions"><button class="text-btn" id="add-stop" aria-label="Add stop">+ Stop</button><button class="text-btn" id="stop-on-route" aria-label="Add stop on route" aria-haspopup="dialog">+ On route</button><button class="text-btn" id="ev-lookup" aria-label="EV chargers">EV chargers</button><button class="text-btn" id="toilet-lookup" aria-label="Public toilets">Toilets</button></div>
       <div class="route-actions-top"><button class="text-btn" id="calculate">Update travel times</button></div><p class="status" id="status" aria-live="polite">Enter drive times or connect TomTom in Settings for place suggestions and traffic.</p>
     </details>
     <details class="card saved" id="saved-trips-panel"><summary>Saved trips</summary><div class="save-row"><input id="trip-name" placeholder="Name this trip" aria-label="Trip name"><button class="primary" id="save-trip">Save</button></div><div id="saved"></div><div><button type="button" class="text-btn" id="import-trips">Import trips</button> <button type="button" class="text-btn" id="export-trips">Export trips</button><input type="file" id="trip-file" accept=".json,application/json" hidden><p class="status" role="status" id="trip-transfer-status"></p></div></details>
@@ -127,7 +121,7 @@
   </form></dialog>
   <script src="tomtom-config.js?v=35" defer></script>
   <script src="journey-engine.js?v=95" defer></script>
-  <script src="app.js?v=97" defer></script>
+  <script src="app.js?v=98" defer></script>
 </body>
 </html>
 

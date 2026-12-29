@@ -7,7 +7,7 @@ const source=fs.readFileSync(require.resolve('../app.js'),'utf8');
 function setup(saved={}){
   const elements=new Map();
   function element(){
-    return {children:[],value:'',textContent:'',innerHTML:'',dataset:{},style:{setProperty(){}},hidden:false,disabled:false,
+    return {children:[],open:false,value:'',textContent:'',innerHTML:'',dataset:{},style:{setProperty(){}},hidden:false,disabled:false,
       parentElement:{hidden:false},classList:{toggle(){},remove(){},add(){}},
       addEventListener(){},setAttribute(){},removeAttribute(){},append(...children){this.children.push(...children)},replaceChildren(...children){this.children=children},showModal(){this.open=true},close(){this.open=false},querySelectorAll(){return []},querySelector(){return element()},focus(){}};
   }
@@ -94,9 +94,8 @@ test('actual app: incomplete provider response cannot generate a countdown',asyn
   assert.equal(api.planValid(),false);
   assert.match($('status').textContent,/incomplete route/);
 });
-test('dashboard: incomplete plan hides tracker, next stop, timeline and uses neutral tone',()=>{
+test('dashboard: incomplete plan hides next stop, timeline and uses neutral tone',()=>{
   const {api,$}=setup();api.render();
-  assert.equal($('route-tracker').hidden,true);
   assert.equal($('next-stop-card').hidden,true);
   assert.equal($('journey-panel').hidden,true);
   assert.equal($('journey-status').dataset.dashboardTone,'neutral');
@@ -104,9 +103,9 @@ test('dashboard: incomplete plan hides tracker, next stop, timeline and uses neu
 test('dashboard: planned route shows ordered stops and clearly labelled estimates',()=>{
   const {api,$}=setup({start:'Fort William',destination:'Mallaig',stops:[{name:'Glenfinnan',drive:20,stay:20}],destinationDrive:30});
   api.render();
-  assert.equal($('route-tracker').hidden,false);
-  assert.match($('tracker-points').innerHTML,/Fort William.*Glenfinnan.*Mallaig/);
-  assert.equal($('tracker-dot').hidden,true);
+  assert.match($('timeline').innerHTML,/Fort William.*Glenfinnan.*Mallaig/);
+  assert.equal($('timeline').dataset.progressState,'planned');
+  assert.equal($('journey-panel').open,false);
   assert.equal($('next-stop-card').hidden,false);
   assert.equal($('next-stop-card').dataset.mode,'planned');
   assert.equal($('live-stop').textContent,'Glenfinnan');
@@ -125,15 +124,18 @@ test('dashboard: live journey with no fresh GPS shows no invented ETA or positio
   const {api,$}=setup(liveFixture(Date.now()));api.render();
   assert.equal($('live-journey').hidden,false);
   assert.equal($('live-eta').textContent,'—');
-  assert.equal($('tracker-dot').hidden,true);
+  assert.equal($('timeline').dataset.progressState,'waiting');
+  assert.equal($('journey-panel').open,true);
+  assert.equal($('timeline-title').textContent,'Live timeline');
   assert.equal($('journey-status').dataset.dashboardTone,'neutral');
   assert.equal($('next-arrive-label').textContent,'Planned arrival');
 });
-test('dashboard: a fresh GPS fix updates next-stop arrival and real schematic progress',()=>{
+test('dashboard: a fresh GPS fix updates next-stop arrival and vertical timeline progress',()=>{
   const now=Date.now(),{api,$}=setup(liveFixture(now));api.render();
   api.receiveLocation({timestamp:now,coords:{latitude:56.1,longitude:-5,accuracy:5,speed:10}});
-  assert.equal($('tracker-dot').hidden,false);
-  assert.equal($('tracker-dot').dataset.fresh,'true');
+  assert.equal($('timeline').dataset.progressState,'live');
+  assert.equal(api.tracking.lastProgress.i,0);
+  assert.ok(api.tracking.lastProgress.progress>0 && api.tracking.lastProgress.progress<1);
   assert.equal($('next-arrive-label').textContent,'Est. arrival');
   assert.equal($('next-depart-label').textContent,'Est. depart');
   assert.notEqual($('live-eta').textContent,'—');
@@ -146,7 +148,7 @@ test('dashboard: parked stop shows leave-by and final arrival separately',()=>{
   assert.equal($('parked-info').hidden,false);
   assert.equal($('next-stop-metrics').hidden,true);
   assert.equal($('next-stop-card').dataset.mode,'parked');
-  assert.equal($('tracker-dot').hidden,true);
+  assert.equal($('timeline').dataset.progressState,'parked');
   assert.notEqual($('parked-leave-by').textContent,'—');
   assert.notEqual($('live-eta').textContent,'—');
   assert.equal($('live-eta-label').textContent,'Estimated arrival');
@@ -157,8 +159,8 @@ test('dashboard: stale fix preserves last known position without a live ETA',()=
   api.receiveLocation(fix);
   fix.timestamp=now-40000;
   api.tick();
-  assert.equal($('tracker-dot').hidden,false);
-  assert.equal($('tracker-dot').dataset.fresh,'false');
+  assert.equal($('timeline').dataset.progressState,'stale');
+  assert.ok(api.tracking.lastProgress.progress>0);
   assert.equal($('live-eta').textContent,'—');
   assert.equal($('journey-status').dataset.dashboardTone,'neutral');
   assert.match($('gps-reading').textContent,/stale/);
@@ -180,7 +182,8 @@ test('dashboard: completed journey retains a way to correct previous stop',()=>{
   assert.equal($('next-stop-card').hidden,false);
   assert.equal($('next-stop-metrics').hidden,true);
   assert.equal($('previous-stop').hidden,false);
-  assert.equal($('tracker-dot').hidden,true);
+  assert.equal($('timeline').dataset.progressState,'complete');
+  assert.equal($('timeline-title').textContent,'Journey timeline');
 });
 
 
@@ -258,4 +261,28 @@ test('route stop: no matches, unfinished response and stale route are handled wi
   await add.onclick();
   assert.equal(api.state.stops.length,1);
   assert.match($('route-stop-status').textContent,/route has changed/);
+});
+
+test('dashboard: long journeys use only the vertical timeline and preserve all stop names',()=>{
+  const stops=['Dalwhinnie Distillery Visitor Centre','Jeffreys Dunkeld','McDonald’s'].map(name=>({name,drive:30,stay:20}));
+  const {api,$}=setup({start:'Home town',destination:'Yeaman Shore',stops,destinationDrive:40});
+  api.render();
+  assert.match($('timeline').innerHTML,/Home town.*Dalwhinnie Distillery Visitor Centre.*Jeffreys Dunkeld.*McDonald’s.*Yeaman Shore/);
+  assert.equal($('timeline-count').textContent,'5 locations');
+  assert.doesNotMatch(fs.readFileSync(require.resolve('../index.html'),'utf8'),/id="route-tracker"/);
+  assert.doesNotMatch(source,/renderTracker\(/);
+});
+test('dashboard: live timeline opens once but respects closing it',()=>{
+  const {api,$}=setup(liveFixture(Date.now()));api.render();
+  assert.equal($('journey-panel').open,true);
+  $('journey-panel').open=false;
+  api.tick();
+  assert.equal($('journey-panel').open,false);
+});
+test('route editor: all four actions are retained, compact and have one responsive row',()=>{
+  const html=fs.readFileSync(require.resolve('../index.html'),'utf8');
+  const css=fs.readFileSync(require.resolve('../styles.css'),'utf8');
+  assert.match(html,/id="add-stop"[^>]*>\+ Stop<.*id="stop-on-route"[^>]*>\+ On route<.*id="ev-lookup"[^>]*>EV chargers<.*id="toilet-lookup"[^>]*>Toilets</);
+  assert.match(css,/#route-editor \.actions\{display:grid;grid-template-columns:minmax\(44px,\.8fr\) minmax\(44px,1\.3fr\) minmax\(44px,1\.3fr\) minmax\(44px,\.8fr\)/);
+  assert.match(css,/#route-editor \.actions button\{[^}]*min-height:44px/);
 });

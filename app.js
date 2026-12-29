@@ -598,40 +598,6 @@
     return parkedDepartureOptions(stop,walk,now)?.selected ?? null;
   }
   const formatTime=timestamp=>Number.isFinite(timestamp)?new Date(timestamp).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'—';
-  let trackerSignature='', trackerView={};
-  function renderTracker({best,tracking,atStop,arrived,fresh}){
-    const tracker=$('route-tracker');
-    const names=timelineEvents.map(event=>event.title);
-    tracker.hidden=names.length<2 || !planValid();
-    if(tracker.hidden)return;
-    const sig=JSON.stringify(names);
-    const line=$('tracker-track'),points=$('tracker-points');
-    if(sig!==trackerSignature){
-      trackerSignature=sig;
-      points.innerHTML=names.map(name=>'<div class="wf-track-point"><span class="wf-track-node"></span><span class="wf-track-name">'+esc(name)+'</span></div>').join('');
-      line.style.setProperty('--point-count',String(names.length));
-      line.style.setProperty('--track-inset',(50/names.length)+'%');
-    }
-    const index=arrived?names.length-1:atStop?Math.min(names.length-1,departureTracking.manualStop.index+1):
-      tracking?Math.max(0,Math.min(names.length-1,best?.i??departureTracking.liveLeg??0)):0;
-    const progress=arrived?1:atStop?index/(names.length-1):tracking?(index+Math.max(0,Math.min(1,best?.progress??0)))/(names.length-1):0;
-    $('tracker-fill').style.width=(progress*100)+'%';
-    $('tracker-dot').style.left=(progress*100)+'%';
-    $('tracker-dot').hidden=!tracking || arrived || Boolean(atStop) || !best;
-    $('tracker-dot').dataset.fresh=String(Boolean(fresh));
-    [...points.querySelectorAll('.wf-track-point')].forEach((point,i)=>{
-      point.dataset.state=arrived|| (tracking && (i<index || (i===index&&!atStop&&Boolean(best?.progress))))?'complete':
-        (atStop && i===index?'current':tracking && i===Math.min(names.length-1,index+1)?'next':'pending');
-    });
-    const description=arrived?'Journey complete':!tracking?'Planned route':atStop?'At '+names[index]:best?(fresh?'On way to ':'Last known progress towards ')+names[Math.min(index+1,names.length-1)]:'Waiting for GPS';
-    line.setAttribute('aria-label',names.join(' to ')+'. '+description);
-    if(tracking && index!==trackerView.index && typeof points.children?.[index]?.scrollIntoView==='function' && names.length>4){
-      // Keep the active leg near the centre of a long horizontally scrollable journey, without moving the page.
-      const child=points.children[index];
-      if(child && tracker.clientWidth<line.scrollWidth)tracker.scrollLeft=Math.max(0,child.offsetLeft-tracker.clientWidth/3);
-    }
-    trackerView={index};
-  }
   function drawProgress(){
     const rows=$('timeline').querySelectorAll('.event');
     const now=Date.now();
@@ -739,7 +705,6 @@
     $('next-depart-label').textContent=arriveTime!==null?'Est. depart':'Plan depart';
     $('next-stop-metrics').hidden=Boolean(atStop || completed);
     stopCard.dataset.mode=completed?'arrived':atStop?(returnWalk?.straight>50?'walking':'parked'):tracking?'driving':'planned';
-    renderTracker({best,tracking,atStop,arrived:completed,fresh});
     const stay=timelineEvents[stayIndex];
     const destination=timelineEvents.at(-1);
     const leaveBy=stay && destination
@@ -805,13 +770,21 @@
     const arrived=departureTracking.signature===route?.signature && Boolean(departureTracking.arrivedAt);
     const waitingToDepart=Boolean(route && !departureTracking.leftAt && !departureTracking.arrivedAt);
 
+    const timeline=$('timeline');
+    const progressState=arrived?'complete':atStop?'parked':!tracking?'planned':!best?'waiting':fresh?'live':'stale';
+    timeline.dataset.progressState=progressState;
+    timeline.setAttribute('aria-label',progressState==='stale'?'Timeline, last known GPS progress':
+      progressState==='waiting'?'Timeline, waiting for GPS':progressState==='live'?'Timeline, live GPS progress':'Timeline');
     rows.forEach((row,i)=>{
       row.hidden=false;
       const isStay=i>0 && i<timelineEvents.length-1 && timelineEvents[i].time>timelineEvents[i].forecastTime;
       const stayCompleted=isStay && (arrived || (tracking && i!==stayIndex &&
         (stayIndex>=0 ? i<stayIndex : i<=Math.max(previous,best?.i ?? previous))));
       row.classList.toggle('stop-completed',Boolean(arrived || (tracking && (stayIndex>=0 ? i<stayIndex : i<activeStopIndex))));
-      row.classList.toggle('stop-active',Boolean(activeStop) && i===activeStopIndex);
+      const isActive=Boolean(activeStop) && i===activeStopIndex;
+      row.classList.toggle('stop-active',isActive);
+      if(isActive)row.setAttribute('aria-current','step');
+      else row.removeAttribute('aria-current');
       row.classList.toggle('stay-current',isStay && i===stayIndex);
       row.classList.toggle('stay-complete',Boolean(stayCompleted));
       const segments=row.querySelectorAll('.timeline-segments i');
@@ -869,6 +842,7 @@
     });
   }
   function renderTrips(){ $('saved').innerHTML=trips.length?trips.map((t,i)=>`<button class="trip-chip" data-load="${i}">${esc(t.name)}<span data-delete="${i}" aria-label="Delete">×</span></button>`).join(''):'<span class="empty">Saved journeys appear here.</span>'; }
+  let timelineWasUnderway=false;
   function tick(){
     const now=Date.now();
     if(departureTracking.arrivedAt && now-departureTracking.arrivedAt>=3600000){
@@ -936,7 +910,12 @@
     const target=new Date(underway && departureTracking.targetArrival?departureTracking.targetArrival:leave.getTime()+total()*60000);
     $('journey-date').hidden=!hasPlan;
     $('journey-date').textContent=hasPlan?target.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}):'';
-    $('journey-panel').hidden=!hasPlan;
+    const panel=$('journey-panel');
+    panel.hidden=!hasPlan;
+    $('timeline-title').textContent=arrived?'Journey timeline':underway?'Live timeline':'Planned timeline';
+    // Open once when a journey starts or resumes; leave the user's later toggle alone.
+    if(hasPlan && underway && !timelineWasUnderway)panel.open=true;
+    timelineWasUnderway=hasPlan && underway;
     $('timeline-count').textContent=timelineEvents.length?timelineEvents.length+' locations':'';
     const routeChecked=route?.checkedAt;
     const checkedAge=Number.isFinite(routeChecked)&&routeChecked>0?Math.max(0,Math.floor((now-routeChecked)/60000)):null;
