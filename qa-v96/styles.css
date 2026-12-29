@@ -758,3 +758,14 @@ button:focus-visible,a[href]:focus-visible,input:focus-visible,textarea:focus-vi
 footer{margin:0;padding:0 2px;font-size:11px}
 @media(max-width:360px){.shell{padding-inline:9px;gap:8px}.wf-brand img{width:28px;height:28px}.wf-header-actions button{min-width:44px;padding-inline:6px}.wf-live-metrics>div+div{padding-left:6px}#journey-status{padding:11px}.wf-next-card{padding:11px}.wf-next-metrics>div+div{padding-left:6px}.wf-live-metrics>div>span{font-size:11px}}
 @media(min-width:760px){.shell{padding-inline:24px}.wf-track{min-width:max(100%,calc(var(--point-count) * 100px))}}
+
+/* Visual QA polish: match the dashboard's semantic status and align narrow metrics. */
+#journey-status:has(#planned-status:not([hidden]))[data-dashboard-tone="green"]{background:var(--wf-green)}
+#journey-status:has(#planned-status:not([hidden]))[data-dashboard-tone="amber"]{background:var(--wf-amber)}
+#journey-status:has(#planned-status:not([hidden]))[data-dashboard-tone="red"]{background:var(--wf-red)}
+#journey-status #live-eta{font-size:clamp(30px,10vw,46px)}
+#live-stop{font-size:clamp(20px,7vw,29px)}
+.wf-next-metrics>div>span{min-height:1.2em}
+.wf-next-metrics>div{justify-content:space-between}
+#route-editor .actions #add-stop,#route-editor .actions #toilet-lookup,#route-editor .actions #ev-lookup{font-size:14px;min-height:44px}
+@media(max-width:360px){.wf-next-metrics span{font-size:11px}}

@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Wayfinder">
   <meta name="robots" content="noindex,nofollow">
   <link rel="apple-touch-icon" sizes="180x180" href="../road-mark-180.png">
-  <link rel="stylesheet" href="styles.css?v=96">
+  <link rel="stylesheet" href="styles.css?v=96qa2">
   <title>Wayfinder · Journey planner</title>
 </head>
 <body>
@@ -57,7 +57,7 @@
       <div class="wf-next-metrics" id="next-stop-metrics">
         <div><span id="next-arrive-label">Arrive</span><strong id="next-arrive">—</strong></div>
         <div id="next-stay-cell"><span>Planned stay</span><strong id="next-stay">—</strong></div>
-        <div id="next-depart-cell"><span id="next-depart-label">Planned depart</span><strong id="next-depart">—</strong></div>
+        <div id="next-depart-cell"><span id="next-depart-label">Plan depart</span><strong id="next-depart">—</strong></div>
       </div>
       <div class="wf-stop-actions"><button type="button" class="text-btn" id="advance-stop" hidden>Mark at stop</button><button type="button" class="text-btn" id="previous-stop" hidden>Previous stop</button><button type="button" class="text-btn" id="departure-action" hidden>Still at start</button></div>
       <div id="parked-info" class="parked-info" hidden><div class="departure-timer"><small id="departure-timer-label">TIME UNTIL DEPARTURE</small><strong id="stop-remaining" role="timer">—</strong></div><div class="trip-schedule">You planned to leave by <strong id="parked-leave-by">—</strong></div>
@@ -71,7 +71,7 @@
         <strong id="car-warning" role="status" hidden></strong></div>
     </section>
     <details id="journey-panel" class="wf-timeline-panel card" hidden>
-      <summary><span>Trip timeline</span><small id="timeline-count"></small></summary>
+      <summary><span>Planned timeline</span><small id="timeline-count"></small></summary>
       <section class="timeline" id="timeline" aria-label="Timeline"></section>
     </details>
     <section class="wf-data-status" aria-label="Data status">
@@ -115,6 +115,6 @@
   </form></dialog>
   <script src="fixture.js" defer></script>
   <script src="journey-engine.js?v=95" defer></script>
-  <script src="app.js?v=96" defer></script>
+  <script src="app.js?v=96qa2" defer></script>
 </body>
 </html>

@@ -736,7 +736,7 @@
     $('next-depart-cell').hidden=!upcomingStay;
     $('next-stay').textContent=upcomingStay?duration(n(upcomingStay.stay)):'—';
     $('next-depart').textContent=upcomingStay?formatTime((arriveTime??upcoming.forecastTime)+n(upcomingStay.stay)*60000):'—';
-    $('next-depart-label').textContent=arriveTime!==null?'Est. departure':'Planned depart';
+    $('next-depart-label').textContent=arriveTime!==null?'Est. depart':'Plan depart';
     $('next-stop-metrics').hidden=Boolean(atStop || completed);
     stopCard.dataset.mode=completed?'arrived':atStop?(returnWalk?.straight>50?'walking':'parked'):tracking?'driving':'planned';
     renderTracker({best,tracking,atStop,arrived:completed,fresh});
