@@ -7,7 +7,7 @@ const source=fs.readFileSync(require.resolve('../app.js'),'utf8');
 function setup(saved={}){
   const elements=new Map();
   function element(){
-    return {value:'',textContent:'',innerHTML:'',dataset:{},style:{},hidden:false,disabled:false,
+    return {value:'',textContent:'',innerHTML:'',dataset:{},style:{setProperty(){}},hidden:false,disabled:false,
       parentElement:{hidden:false},classList:{toggle(){},remove(){},add(){}},
       addEventListener(){},setAttribute(){},removeAttribute(){},append(){},querySelectorAll(){return []},querySelector(){return element()},focus(){}};
   }
@@ -19,7 +19,7 @@ function setup(saved={}){
   const window={WayfinderEngine:engine,addEventListener(){}};
   const context={window,document,navigator,localStorage,setInterval(){},clearTimeout(){},setTimeout(){},console,URL,URLSearchParams,AbortSignal,Response,Date,fetch:async()=>{throw Error('Network disabled by test')}};
   const hook='  setInterval(tick,1000);';
-  const injected=source.replace(hook,`  window.testAPI={state,render,tick,trackDeparture,detectStopArrival,routeConfidence,departure,planValid, get tracking(){return departureTracking;}, setRoute(value){routeData=value;}, routeNames, currentRoute,calcRoute, refreshJourneyTraffic};\n  return;\n`+hook);
+  const injected=source.replace(hook,`  window.testAPI={state,render,tick,trackDeparture,detectStopArrival,routeConfidence,departure,planValid, get tracking(){return departureTracking;}, setRoute(value){routeData=value;}, routeNames, currentRoute,calcRoute, refreshJourneyTraffic, receiveLocation};\n  return;\n`+hook);
   vm.runInNewContext(injected,context);
   return {api:window.testAPI,$,context};
 }
@@ -93,4 +93,92 @@ test('actual app: incomplete provider response cannot generate a countdown',asyn
   await api.calcRoute();
   assert.equal(api.planValid(),false);
   assert.match($('status').textContent,/incomplete route/);
+});
+test('dashboard: incomplete plan hides tracker, next stop, timeline and uses neutral tone',()=>{
+  const {api,$}=setup();api.render();
+  assert.equal($('route-tracker').hidden,true);
+  assert.equal($('next-stop-card').hidden,true);
+  assert.equal($('journey-panel').hidden,true);
+  assert.equal($('journey-status').dataset.dashboardTone,'neutral');
+});
+test('dashboard: planned route shows ordered stops and clearly labelled estimates',()=>{
+  const {api,$}=setup({start:'Fort William',destination:'Mallaig',stops:[{name:'Glenfinnan',drive:20,stay:20}],destinationDrive:30});
+  api.render();
+  assert.equal($('route-tracker').hidden,false);
+  assert.match($('tracker-points').innerHTML,/Fort William.*Glenfinnan.*Mallaig/);
+  assert.equal($('tracker-dot').hidden,true);
+  assert.equal($('next-stop-card').hidden,false);
+  assert.equal($('next-stop-card').dataset.mode,'planned');
+  assert.equal($('live-stop').textContent,'Glenfinnan');
+  assert.equal($('next-arrive-label').textContent,'Planned arrival');
+  assert.equal($('journey-panel').hidden,false);
+  assert.notEqual($('journey-status').dataset.dashboardTone,'green');
+});
+function liveFixture(now,extra={}){
+  const names=['A','B','C'],signature=JSON.stringify(names);
+  const coords=['56,-5','56.2,-5','56.3,-5'];
+  return {start:'A',destination:'C',destinationDrive:20,stops:[{name:'B',drive:20,stay:20}],
+    cachedRoute:{signature,coords,delays:[0,0],reasons:['',''],checkedAt:now,forecastReliable:true},
+    journeyTracking:{version:2,signature,leftAt:now-60000,targetArrival:now+90*60000,liveLeg:0,...extra}};
+}
+test('dashboard: live journey with no fresh GPS shows no invented ETA or position',()=>{
+  const {api,$}=setup(liveFixture(Date.now()));api.render();
+  assert.equal($('live-journey').hidden,false);
+  assert.equal($('live-eta').textContent,'—');
+  assert.equal($('tracker-dot').hidden,true);
+  assert.equal($('journey-status').dataset.dashboardTone,'neutral');
+  assert.equal($('next-arrive-label').textContent,'Planned arrival');
+});
+test('dashboard: a fresh GPS fix updates next-stop arrival and real schematic progress',()=>{
+  const now=Date.now(),{api,$}=setup(liveFixture(now));api.render();
+  api.receiveLocation({timestamp:now,coords:{latitude:56.1,longitude:-5,accuracy:5,speed:10}});
+  assert.equal($('tracker-dot').hidden,false);
+  assert.equal($('tracker-dot').dataset.fresh,'true');
+  assert.equal($('next-arrive-label').textContent,'Est. arrival');
+  assert.equal($('next-depart-label').textContent,'Est. depart');
+  assert.notEqual($('live-eta').textContent,'—');
+  assert.equal($('next-stop-card').dataset.mode,'driving');
+});
+test('dashboard: parked stop shows leave-by and final arrival separately',()=>{
+  const now=Date.now(),signature=JSON.stringify(['A','B','C']);
+  const {api,$}=setup(liveFixture(now,{manualStop:{signature,index:0,arrivedAt:now-600000,parkedAt:{latitude:56.2,longitude:-5}}}));
+  api.render();
+  assert.equal($('parked-info').hidden,false);
+  assert.equal($('next-stop-metrics').hidden,true);
+  assert.equal($('next-stop-card').dataset.mode,'parked');
+  assert.equal($('tracker-dot').hidden,true);
+  assert.notEqual($('parked-leave-by').textContent,'—');
+  assert.notEqual($('live-eta').textContent,'—');
+  assert.equal($('live-eta-label').textContent,'Estimated arrival');
+});
+test('dashboard: stale fix preserves last known position without a live ETA',()=>{
+  const now=Date.now(),{api,$}=setup(liveFixture(now));api.render();
+  const fix={timestamp:now,coords:{latitude:56.1,longitude:-5,accuracy:5,speed:10}};
+  api.receiveLocation(fix);
+  fix.timestamp=now-40000;
+  api.tick();
+  assert.equal($('tracker-dot').hidden,false);
+  assert.equal($('tracker-dot').dataset.fresh,'false');
+  assert.equal($('live-eta').textContent,'—');
+  assert.equal($('journey-status').dataset.dashboardTone,'neutral');
+  assert.match($('gps-reading').textContent,/stale/);
+});
+test('dashboard: walking away from parked car shows return progress and walk estimate',()=>{
+  const now=Date.now(),signature=JSON.stringify(['A','B','C']);
+  const {api,$}=setup(liveFixture(now,{manualStop:{signature,index:0,arrivedAt:now-600000,parkedAt:{latitude:56.2,longitude:-5}}}));
+  api.render();
+  api.receiveLocation({timestamp:now,coords:{latitude:56.201,longitude:-5,accuracy:5,speed:0.8}});
+  assert.equal($('next-stop-card').dataset.mode,'walking');
+  assert.equal($('parked-return').hidden,false);
+  assert.equal($('next-stop-label').textContent,'Away from car');
+  assert.notEqual($('walk-duration').textContent,'—');
+});
+test('dashboard: completed journey retains a way to correct previous stop',()=>{
+  const now=Date.now(),{api,$}=setup(liveFixture(now,{liveLeg:1,arrivedAt:now-1000,completedMargin:5}));
+  api.render();
+  assert.equal($('live-schedule-status').textContent,'Journey complete');
+  assert.equal($('next-stop-card').hidden,false);
+  assert.equal($('next-stop-metrics').hidden,true);
+  assert.equal($('previous-stop').hidden,false);
+  assert.equal($('tracker-dot').hidden,true);
 });

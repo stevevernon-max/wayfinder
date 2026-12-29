@@ -648,3 +648,124 @@ button:focus-visible,a[href]:focus-visible,input:focus-visible,textarea:focus-vi
 /* Distinguish a real checked schedule from an unverified estimate. */
 #journey-status #trip-badge[data-confidence="estimate"]{color:#ffd17d;background:transparent;}
 #journey-status #countdown[data-tone="unknown"],#journey-status #leave-time[data-tone="unknown"],#live-eta[data-tone="unknown"]{color:var(--muted);}
+
+/* Wayfinder 2.0 — route overview. All presentation derives from the existing journey state. */
+:root{--wf-neutral:#181e28;--wf-green:#112d29;--wf-amber:#332819;--wf-red:#352024;--wf-blue:#83b9ff}
+.shell{max-width:640px;display:flex;flex-direction:column;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 12px calc(env(safe-area-inset-bottom) + 12px)}
+.wf-header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px}
+.wf-brand{display:flex;align-items:center;gap:8px;min-width:0}
+.wf-brand img{object-fit:contain;flex:none;border-radius:8px}
+.wf-brand h1{font-size:clamp(20px,6vw,26px);letter-spacing:-.045em;margin:0;line-height:1.15;font-weight:750}
+.wf-header-actions{display:flex;gap:4px;flex:none}
+.wf-header-actions button{font-size:13px;min-height:44px;min-width:52px;padding:0 9px;background:var(--card);border-radius:10px;border:1px solid var(--line)}
+.wf-date{font-size:13px;color:var(--muted);font-weight:650;margin:0 2px}
+#journey-status{margin:0;padding:14px;box-shadow:none;min-width:0;border:1px solid var(--line);border-radius:18px;background:var(--wf-neutral);display:block}
+#journey-status[data-dashboard-tone="green"]{background:var(--wf-green);border-color:#264b40}
+#journey-status[data-dashboard-tone="amber"]{background:var(--wf-amber);border-color:#66502a}
+#journey-status[data-dashboard-tone="red"]{background:var(--wf-red);border-color:#74404a}
+#journey-status:has(#live-journey:not([hidden])){display:block}
+#journey-status #live-journey:not([hidden]){display:flex;width:100%;flex-direction:column;gap:12px}
+#journey-status .wf-live-metrics{display:grid;grid-template-columns:1.15fr 1fr .85fr;gap:8px;align-items:center;min-width:0}
+.wf-live-metrics>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.wf-live-metrics>div+div{border-left:1px solid #ffffff22;padding-left:8px}
+.wf-live-metrics>div>span{font-size:12px;font-weight:500;color:var(--muted);line-height:1.25;letter-spacing:0}
+#journey-status #live-eta{font-variant-numeric:tabular-nums;font-size:clamp(30px,9.4vw,46px);line-height:1;color:var(--ink);letter-spacing:-.045em;white-space:nowrap}
+#journey-status #live-margin,#journey-status #live-target{font-size:clamp(17px,5.2vw,26px);line-height:1.05;letter-spacing:-.03em;color:var(--ink);white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#journey-status[data-dashboard-tone="green"] #live-margin{color:var(--green)}
+#journey-status[data-dashboard-tone="amber"] #live-margin{color:#ffd17d}
+#journey-status[data-dashboard-tone="red"] #live-margin{color:var(--red)}
+#journey-status #live-eta[data-tone="unknown"],#journey-status #live-margin[data-tone="unknown"]{color:var(--muted)}
+.wf-schedule-status{align-self:center;font-size:13px;font-weight:700;line-height:1.3;text-align:center;color:var(--muted)}
+#journey-status[data-dashboard-tone="green"] .wf-schedule-status{color:var(--green)}
+#journey-status[data-dashboard-tone="amber"] .wf-schedule-status{color:#ffd17d}
+#journey-status[data-dashboard-tone="red"] .wf-schedule-status{color:var(--red)}
+#journey-status:has(#planned-status:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px 8px}
+#journey-status:has(#planned-status:not([hidden])) .journey-clock{grid-area:2/1/3/-1;width:100%;align-items:flex-start;justify-items:start}
+#journey-status #trip-title{font-size:17px}
+#journey-status #countdown{font-size:clamp(30px,8vw,43px)}
+#journey-status #planned-status .planned-schedule>div{text-align:left}
+#journey-status #planned-status .trip-card-heading{display:contents}
+#journey-status #planned-status .trip-status-actions{display:contents}
+#journey-status #start-journey{background:var(--wf-blue);color:#112131;min-height:44px}
+#journey-status[data-dashboard-tone="amber"] #trip-badge,#journey-status[data-dashboard-tone="amber"] #countdown{color:#ffd17d}
+#journey-status[data-dashboard-tone="red"] #trip-badge,#journey-status[data-dashboard-tone="red"] #countdown{color:var(--red)}
+/* Equal-distance schematic; the dot follows the active leg's measured GPS progress, not elapsed time. */
+.wf-tracker{overflow-x:auto;scrollbar-width:thin;scrollbar-color:#46515e transparent;min-width:0;padding:5px 0 0;overscroll-behavior-x:contain}
+.wf-track{position:relative;--point-count:2;--track-inset:25%;min-width:max(100%,calc(var(--point-count) * 82px));padding:0 0 4px}
+.wf-track-line{position:absolute;top:14px;left:var(--track-inset);right:var(--track-inset);height:4px;border-radius:999px;background:#53616f;pointer-events:none}
+#tracker-fill{display:block;height:100%;width:0;background:var(--green);border-radius:inherit}
+#tracker-dot{position:absolute;top:50%;left:0;width:18px;height:18px;border:3px solid #d5e9ff;background:#5ca5f4;border-radius:50%;transform:translate(-50%,-50%);z-index:4;box-shadow:0 0 0 4px #83b9ff26}
+#tracker-dot[data-fresh="false"]{background:#75808d;border-color:#b9c4ce;box-shadow:none}
+.wf-track-points{position:relative;display:grid;grid-template-columns:repeat(var(--point-count),minmax(0,1fr));gap:0}
+.wf-track-point{display:flex;align-items:center;flex-direction:column;gap:5px;text-align:center;min-width:0;padding:5px 3px 0}
+.wf-track-node{width:22px;height:22px;border:2px solid #aeb9c7;background:var(--paper);border-radius:50%;display:block;position:relative}
+.wf-track-point[data-state="complete"] .wf-track-node{background:var(--green);border-color:var(--green)}
+.wf-track-point[data-state="complete"] .wf-track-node::after{content:"";position:absolute;inset:5px 4px 6px 4px;border:solid #14362e;border-width:0 0 2px 2px;transform:rotate(-45deg)}
+.wf-track-point[data-state="next"] .wf-track-node,.wf-track-point[data-state="current"] .wf-track-node{border-color:var(--blue);box-shadow:0 0 0 3px #83b9ff20}
+.wf-track-point[data-state="current"] .wf-track-node{background:var(--blue)}
+.wf-track-name{font-size:13px;font-weight:650;line-height:1.2;color:var(--ink);overflow-wrap:anywhere;max-width:100%}
+.wf-next-card{padding:13px 14px 12px;margin:0;border-left:3px solid var(--green);background:var(--card);display:flex;flex-direction:column;gap:10px;min-width:0}
+.wf-next-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.wf-next-head>div{min-width:0;display:flex;flex-direction:column;gap:4px}
+.wf-next-head>div>span,.wf-next-metrics span{font-size:12px;color:var(--muted);font-weight:550}
+#live-stop{font-size:clamp(20px,6.2vw,29px);font-weight:750;letter-spacing:-.025em;line-height:1.1;overflow-wrap:anywhere}
+.wf-next-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding-top:10px;border-top:1px solid var(--line)}
+.wf-next-metrics:has(#next-stay-cell[hidden]){grid-template-columns:1fr}
+.wf-next-metrics>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.wf-next-metrics>div+div{border-left:1px solid var(--line);padding-left:8px}
+.wf-next-metrics strong{font-size:clamp(19px,5.4vw,24px);line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wf-stop-actions{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.wf-stop-actions:has(>button[hidden]:nth-child(1)):has(>button[hidden]:nth-child(2)):has(>button[hidden]:nth-child(3)){display:none}
+.wf-stop-actions #advance-stop{width:100%;min-height:44px;background:var(--wf-blue);color:#112131;font-size:15px;border-radius:10px}
+.wf-stop-actions #previous-stop,.wf-stop-actions #departure-action{min-height:44px;flex:1;font-size:13px;color:var(--blue)}
+#parked-badge{max-width:48%;white-space:normal;text-align:center;font-size:12px}
+#parked-info:not([hidden]){display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+#parked-info .departure-timer{display:grid;gap:3px}
+#parked-info .departure-timer small{font-size:12px;font-weight:700;color:var(--muted)}
+#stop-remaining{font-size:clamp(30px,8vw,40px);line-height:1.15;font-variant-numeric:tabular-nums;color:var(--green);font-weight:800}
+#stop-remaining[data-tone="warning"]{color:#ffd17d}
+#stop-remaining[data-tone="late"],#car-warning{color:var(--red)}
+#parked-info .parked-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#parked-info .parked-stats>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+#parked-info .parked-stats strong{font-size:20px;color:var(--ink)}
+#parked-info .trip-schedule,#parked-info .departure-option{font-size:13px}
+#parked-info .departure-option{display:grid;grid-template-columns:1fr auto;gap:3px;border-top:1px solid var(--line);padding:6px 0}
+#parked-info .departure-option small{grid-column:1/-1}
+#parked-info #car-warning:not([hidden]){display:block;font-size:14px}
+.wf-timeline-panel{padding:0 12px;margin:0}
+.wf-timeline-panel>summary{min-height:48px;display:flex;align-items:center;gap:8px;padding:10px 24px 10px 0;font-size:15px;position:relative;list-style:none}
+.wf-timeline-panel>summary::-webkit-details-marker{display:none}
+.wf-timeline-panel>summary small{font-size:12px;font-weight:500;color:var(--muted);margin-left:auto}
+.wf-timeline-panel>summary::after{content:"";width:9px;height:9px;position:absolute;right:2px;top:18px;border:solid var(--blue);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.wf-timeline-panel[open]>summary::after{transform:rotate(225deg);top:22px}
+.wf-timeline-panel #timeline{border:0;margin:0;padding:10px 0;border-top:1px solid var(--line);border-radius:0}
+#timeline .event:not(:last-child){min-height:76px}
+#timeline .event.stop-completed{opacity:1}
+#timeline .event.stop-completed .event-heading b{color:var(--muted)}
+#timeline .event.stop-active .event-heading b{color:var(--green)}
+.wf-data-status{background:#151b24;border:1px solid var(--line);padding:8px 12px;border-radius:10px;display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;font-size:12px;line-height:1.35;color:var(--muted)}
+.wf-data-line{display:flex;align-items:center;gap:5px 7px;flex-wrap:wrap;min-width:0}
+.wf-data-line #gps-status::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#ffd17d;margin-right:5px;vertical-align:1px}
+.wf-data-line #gps-status[data-signal="ok"]::before{background:var(--green)}
+#traffic-freshness{font-variant-numeric:tabular-nums}
+.shell>.route-heading{margin:0 2px;display:none}
+.shell:has(#route-editor[open])>.route-heading{display:flex}
+#route-editor,#saved-trips-panel{margin:0}
+#route-editor:not([open]){border:0;background:var(--wf-blue);color:#112131;padding:0 14px}
+#route-editor:not([open])>summary{padding:10px 20px;justify-content:center;min-height:48px;text-align:center;color:#112131;font-size:16px}
+#route-editor:not([open])>summary::after{border-color:#112131}
+#saved-trips-panel:not([open]){display:none}
+footer{margin:0;padding:0 2px;font-size:11px}
+@media(max-width:360px){.shell{padding-inline:9px;gap:8px}.wf-brand img{width:28px;height:28px}.wf-header-actions button{min-width:44px;padding-inline:6px}.wf-live-metrics>div+div{padding-left:6px}#journey-status{padding:11px}.wf-next-card{padding:11px}.wf-next-metrics>div+div{padding-left:6px}.wf-live-metrics>div>span{font-size:11px}}
+@media(min-width:760px){.shell{padding-inline:24px}.wf-track{min-width:max(100%,calc(var(--point-count) * 100px))}}
+
+/* Visual QA polish: match the dashboard's semantic status and align narrow metrics. */
+#journey-status:has(#planned-status:not([hidden]))[data-dashboard-tone="green"]{background:var(--wf-green)}
+#journey-status:has(#planned-status:not([hidden]))[data-dashboard-tone="amber"]{background:var(--wf-amber)}
+#journey-status:has(#planned-status:not([hidden]))[data-dashboard-tone="red"]{background:var(--wf-red)}
+#journey-status #live-eta{font-size:clamp(30px,10vw,46px)}
+#live-stop{font-size:clamp(20px,7vw,29px)}
+.wf-next-metrics>div>span{min-height:1.2em}
+.wf-next-metrics>div{justify-content:space-between}
+#route-editor .actions #add-stop,#route-editor .actions #toilet-lookup,#route-editor .actions #ev-lookup{font-size:14px;min-height:44px}
+@media(max-width:360px){.wf-next-metrics span{font-size:11px}}

@@ -597,6 +597,41 @@
   function predictParkedDeparture(stop,walk,now){
     return parkedDepartureOptions(stop,walk,now)?.selected ?? null;
   }
+  const formatTime=timestamp=>Number.isFinite(timestamp)?new Date(timestamp).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'—';
+  let trackerSignature='', trackerView={};
+  function renderTracker({best,tracking,atStop,arrived,fresh}){
+    const tracker=$('route-tracker');
+    const names=timelineEvents.map(event=>event.title);
+    tracker.hidden=names.length<2 || !planValid();
+    if(tracker.hidden)return;
+    const sig=JSON.stringify(names);
+    const line=$('tracker-track'),points=$('tracker-points');
+    if(sig!==trackerSignature){
+      trackerSignature=sig;
+      points.innerHTML=names.map(name=>'<div class="wf-track-point"><span class="wf-track-node"></span><span class="wf-track-name">'+esc(name)+'</span></div>').join('');
+      line.style.setProperty('--point-count',String(names.length));
+      line.style.setProperty('--track-inset',(50/names.length)+'%');
+    }
+    const index=arrived?names.length-1:atStop?Math.min(names.length-1,departureTracking.manualStop.index+1):
+      tracking?Math.max(0,Math.min(names.length-1,best?.i??departureTracking.liveLeg??0)):0;
+    const progress=arrived?1:atStop?index/(names.length-1):tracking?(index+Math.max(0,Math.min(1,best?.progress??0)))/(names.length-1):0;
+    $('tracker-fill').style.width=(progress*100)+'%';
+    $('tracker-dot').style.left=(progress*100)+'%';
+    $('tracker-dot').hidden=!tracking || arrived || Boolean(atStop) || !best;
+    $('tracker-dot').dataset.fresh=String(Boolean(fresh));
+    [...points.querySelectorAll('.wf-track-point')].forEach((point,i)=>{
+      point.dataset.state=arrived|| (tracking && (i<index || (i===index&&!atStop&&Boolean(best?.progress))))?'complete':
+        (atStop && i===index?'current':tracking && i===Math.min(names.length-1,index+1)?'next':'pending');
+    });
+    const description=arrived?'Journey complete':!tracking?'Planned route':atStop?'At '+names[index]:best?(fresh?'On way to ':'Last known progress towards ')+names[Math.min(index+1,names.length-1)]:'Waiting for GPS';
+    line.setAttribute('aria-label',names.join(' to ')+'. '+description);
+    if(tracking && index!==trackerView.index && typeof points.children?.[index]?.scrollIntoView==='function' && names.length>4){
+      // Keep the active leg near the centre of a long horizontally scrollable journey, without moving the page.
+      const child=points.children[index];
+      if(child && tracker.clientWidth<line.scrollWidth)tracker.scrollLeft=Math.max(0,child.offsetLeft-tracker.clientWidth/3);
+    }
+    trackerView={index};
+  }
   function drawProgress(){
     const rows=$('timeline').querySelectorAll('.event');
     const now=Date.now();
@@ -605,7 +640,7 @@
     const fresh=['good','fair'].includes(engine.gpsQuality(gpsFix,now));
     const previous=departureTracking.liveLeg||0;
     let best;
-    let liveEta=null;
+    let liveEta=null, nextArrival=null;
     let predictedDeparture=null;
     let returnWalk=null;
     arrivalMargin=null;
@@ -634,6 +669,7 @@
         const stays=state.stops.slice(i).reduce((sum,stop)=>sum+n(stop.stay),0)*60000;
         const plannedRemaining=Math.max(0,timelineEvents.at(-1).time-next.forecastTime)+(1-progress)*drive;
         const rejoinTime=nearby?0:best.distance/8*1000;
+        nextArrival=now+(1-progress)*drive+rejoinTime;
         const estimate=liveEstimate;
         const routed=estimate?.route===route && estimate.tracking===departureTracking
           && estimate.leg===i && now-estimate.time<10*60000;
@@ -679,14 +715,31 @@
         : tracking ? 'Route geometry unavailable. Tap Get travel times.'
         : departureTracking.origin ? 'GPS ready. Waiting for driving movement.' : 'Waiting for an accurate GPS reading near Start.';
     }
-    const signed=arrivalMargin===null?'—':(arrivalMargin>=0?'+':'−')+Math.abs(arrivalMargin)+' min';
     $('live-margin').textContent=arrivalMargin===null?'—':Math.abs(arrivalMargin)+' min';
     const stayIndex=atStop ? manualStop.index+1 : tracking && fresh ? currentStayIndex(route.coords,best?.i ?? previous,gpsFix.coords) : -1;
     const activeStopIndex=stayIndex>=0?stayIndex:tracking?(best?.i ?? previous)+1:-1;
     const activeStop=timelineEvents[activeStopIndex];
-    $('live-stop').textContent=activeStop
-      ? (stayIndex>=0?'At ':'On way to ')+activeStop.title
-      : 'Waiting for live progress';
+    const completed=Boolean(departureTracking.arrivedAt);
+    const nextIndex=completed?timelineEvents.length-1:atStop?manualStop.index+1:tracking?Math.min(timelineEvents.length-1,(best?.i??previous)+1):1;
+    const upcoming=timelineEvents[nextIndex];
+    const hasUpcoming=Boolean(upcoming);
+    const stopCard=$('next-stop-card');
+    const canRewind=Boolean(route && (departureTracking.liveLeg>0 || departureTracking.progressHistory?.some(step=>step.signature===route.signature)));
+    stopCard.hidden=!hasUpcoming || (completed && !canRewind);
+    $('next-stop-label').textContent=completed?'Destination reached':atStop?(returnWalk?.straight>50?'Away from car':'At stop'):nextIndex===timelineEvents.length-1?'Destination':'Next stop';
+    $('live-stop').textContent=upcoming?.title||'Waiting for live progress';
+    const upcomingStay=nextIndex>0 && nextIndex<timelineEvents.length-1?state.stops[nextIndex-1]:null;
+    const arriveTime=atStop?manualStop.arrivedAt:nextArrival;
+    $('next-arrive-label').textContent=atStop?'Arrived':arriveTime!==null?'Est. arrival':'Planned arrival';
+    $('next-arrive').textContent=formatTime(arriveTime??upcoming?.forecastTime);
+    $('next-stay-cell').hidden=!upcomingStay;
+    $('next-depart-cell').hidden=!upcomingStay;
+    $('next-stay').textContent=upcomingStay?duration(n(upcomingStay.stay)):'—';
+    $('next-depart').textContent=upcomingStay?formatTime((arriveTime??upcoming.forecastTime)+n(upcomingStay.stay)*60000):'—';
+    $('next-depart-label').textContent=arriveTime!==null?'Est. depart':'Plan depart';
+    $('next-stop-metrics').hidden=Boolean(atStop || completed);
+    stopCard.dataset.mode=completed?'arrived':atStop?(returnWalk?.straight>50?'walking':'parked'):tracking?'driving':'planned';
+    renderTracker({best,tracking,atStop,arrived:completed,fresh});
     const stay=timelineEvents[stayIndex];
     const destination=timelineEvents.at(-1);
     const leaveBy=stay && destination
@@ -747,16 +800,13 @@
       $('predicted-departure').hidden=true;
     }
     $('parked-badge').hidden=info.hidden;
-    const shownTime=leaveBy ?? liveEta;
-    $('live-eta-label').textContent=leaveBy===null?'ETA':'Leave by';
-    $('live-eta').textContent=shownTime===null?'—':new Date(shownTime).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+    $('live-eta-label').textContent='Estimated arrival';
+    $('live-eta').textContent=formatTime(liveEta);
     const arrived=departureTracking.signature===route?.signature && Boolean(departureTracking.arrivedAt);
     const waitingToDepart=Boolean(route && !departureTracking.leftAt && !departureTracking.arrivedAt);
 
-    const lastVisited=arrived?timelineEvents.length-1:atStop?manualStop.index+1
-      :tracking?Math.max(0,best?.i ?? previous):0;
     rows.forEach((row,i)=>{
-      row.hidden=Boolean(departureTracking.leftAt) && i<lastVisited;
+      row.hidden=false;
       const isStay=i>0 && i<timelineEvents.length-1 && timelineEvents[i].time>timelineEvents[i].forecastTime;
       const stayCompleted=isStay && (arrived || (tracking && i!==stayIndex &&
         (stayIndex>=0 ? i<stayIndex : i<=Math.max(previous,best?.i ?? previous))));
@@ -836,7 +886,7 @@
     const route=planValid()?currentRoute():null;
     const atStop=route && departureTracking.manualStop?.signature===route.signature;
     $('advance-stop').hidden=!underway || Boolean(arrived) || !route || (!atStop && (departureTracking.liveLeg||0)>=state.stops.length);
-    $('advance-stop').textContent=atStop?'Leave stop':'At stop';
+    $('advance-stop').textContent=atStop?'Leave stop':'Mark at stop';
     $('previous-stop').hidden=!underway || !route || (!departureTracking.manualStop && !(departureTracking.liveLeg>0)
       && !departureTracking.progressHistory?.some(step=>step.signature===route.signature));
     $('departure-action').hidden=!underway || Boolean(arrived || departureTracking.manualStop || departureTracking.liveLeg);
@@ -845,6 +895,7 @@
     $('margin-label').hidden=!underway;
     $('countdown').hidden=underway;
     $('count-label').hidden=underway;
+    $('planned-clock').hidden=underway;
     $('journey-phase').textContent=arrived?'Journey complete':underway?'Journey underway':'';
     $('journey-phase').parentElement.hidden=!underway;
     $('journey-phase').classList.toggle('is-live',underway && !arrived);
@@ -855,10 +906,12 @@
       arrivalMargin=departureTracking.completedMargin ?? null;
       $('live-margin').textContent=arrivalMargin===null?'—':(arrivalMargin>=0?'+':'−')+Math.abs(arrivalMargin)+' min';
     }
-    $('margin-label').textContent=arrivalMargin===null?'ETA pending':arrivalMargin===0?'On time':arrivalMargin<0?'Late by':'Early by';
+    $('margin-label').textContent=arrivalMargin===null?'ETA pending':arrivalMargin===0?'On time':arrivalMargin<0?'Late by':'To spare';
+    $('live-target').textContent=formatTime(departureTracking.targetArrival||plannedTarget());
     $('live-margin').dataset.tone=arrivalMargin===null?'unknown':arrivalMargin<0?'late':'early';
     const quality=engine.gpsQuality(gpsFix,now);
-    $('gps-reading').textContent=gpsFix ? (quality==='stale'?'GPS stale':quality==='poor'?'Weak GPS':'GPS')+' ±'+Math.round(gpsFix.coords.accuracy)+' m' : 'No GPS reading';
+    const gpsAge=gpsFix?Math.max(0,Math.floor((now-gpsFix.timestamp)/1000)):null;
+    $('gps-reading').textContent=gpsFix ? (quality==='stale'?'GPS stale':quality==='poor'?'Weak GPS':'GPS')+' ±'+Math.round(gpsFix.coords.accuracy)+' m'+(gpsAge>=60?' · '+Math.floor(gpsAge/60)+' min ago':gpsAge>=10?' · '+gpsAge+' s ago':'') : 'No GPS reading';
     const leave=departure();
     if(underway)clearWalkBackProgress();
     const hasPlan=planValid();
@@ -880,7 +933,20 @@
       $('gps-status').textContent='Away from start';
     }
     const confidence=routeConfidence(now);
-    const target=new Date(leave.getTime()+total()*60000);
+    const target=new Date(underway && departureTracking.targetArrival?departureTracking.targetArrival:leave.getTime()+total()*60000);
+    $('journey-date').hidden=!hasPlan;
+    $('journey-date').textContent=hasPlan?target.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}):'';
+    $('journey-panel').hidden=!hasPlan;
+    $('timeline-count').textContent=timelineEvents.length?timelineEvents.length+' locations':'';
+    const routeChecked=route?.checkedAt;
+    const checkedAge=Number.isFinite(routeChecked)&&routeChecked>0?Math.max(0,Math.floor((now-routeChecked)/60000)):null;
+    $('traffic-freshness').textContent=checkedAge===null?'Traffic not checked':(route?.forecastReliable===false?'Traffic estimate':checkedAge>=30?'Traffic stale':'Traffic checked')+' · '+(checkedAge===0?'just now':checkedAge+' min ago');
+    const schedule=$('live-schedule-status');
+    const trusted=Boolean(arrived || confidence==='checked' && ['good','fair'].includes(quality));
+    schedule.textContent=arrived?'Journey complete':arrivalMargin===null?'Waiting for live ETA':!trusted?'Estimated schedule':arrivalMargin<0?'Running late':arrivalMargin<5?'Tight schedule':'On schedule';
+    const dashboardTone=underway?(arrivalMargin===null?'neutral':arrivalMargin< -15?'red':arrivalMargin<5 || !trusted?'amber':'green'):
+      !hasPlan?'neutral':late?(now-deadline>15*60000?'red':'amber'):confidence!=='checked'?'amber':'green';
+    $('journey-status').dataset.dashboardTone=dashboardTone;
     const tomorrow=new Date(now);
     tomorrow.setDate(tomorrow.getDate()+1);
     $('trip-title').textContent=!hasPlan?'Plan your trip':target.toDateString()===tomorrow.toDateString()?'Tomorrow’s trip':target.toDateString()===new Date(now).toDateString()?'Today’s trip':'Planned trip';
@@ -931,6 +997,13 @@
     tick();
   }
   $('start-journey').addEventListener('click',changeDepartureStatus);
+  $('saved-open').addEventListener('click',()=>{
+    const panel=$('saved-trips-panel');
+    panel.open=!panel.open;
+    if(panel.open)panel.scrollIntoView({block:'start',behavior:'instant'});
+    $('saved-open').setAttribute('aria-expanded',String(panel.open));
+  });
+  $('saved-trips-panel').addEventListener('toggle',()=>$('saved-open').setAttribute('aria-expanded',String($('saved-trips-panel').open)));
   $('departure-action').addEventListener('click',changeDepartureStatus);
   for(const field of ['start','destination']){
     $(field).addEventListener('input', event=>{
@@ -1083,7 +1156,7 @@
     moveStop(from,from+(event.key==='ArrowUp'?-1:1));
   });
   $('add-stop').onclick=()=>{state.stops.push({name:'',drive:'',stay:20});state.destinationDrive='';render();$('stops').lastElementChild?.querySelector('[data-field=name]')?.focus()};
-  $('clear-plan').onclick=()=>{if(!confirm('Clear this journey? Saved trips will stay.'))return;departureTracking=newJourneyTracking();routeData=undefined;delete state.cachedRoute;delete state.plannedTarget;state={...state,journeyTracking:departureTracking,start:state.homeAddress?'Home':'',destination:'',destinationDrive:'',destinationCloses:'',destinationArrivalBy:'',stops:[]};render();status('Journey cleared.')};
+  $('clear-plan').onclick=()=>{if(!confirm('Clear this journey? Saved trips will stay.'))return;departureTracking=newJourneyTracking();routeData=undefined;delete state.cachedRoute;delete state.plannedTarget;state={...state,journeyTracking:departureTracking,start:state.homeAddress?'Home':'',destination:'',destinationDrive:'',destinationCloses:'',destinationArrivalBy:'',stops:[]};render();$('route-editor').open=true;status('Journey cleared.')};
   function readImportedTrip(trip){
     const text=value=>typeof value==='string' && value.length<=2000;
     const time=value=>value==='' || ((typeof value==='number' || typeof value==='string') && Number.isFinite(Number(value)) && Number(value)>=0 && Number(value)<=525600);
@@ -1293,7 +1366,7 @@
   }
 
   let routeRequest=0;
-  async function calcRoute(){
+  async function calcRoute({collapse=false}={}){
     const request=++routeRequest;
     const names=routeNames();
     if(names.some(name=>!name || name==='Home')){
@@ -1361,6 +1434,7 @@
       if(gpsFix)trackDeparture(gpsFix);
       state.journeyTracking=departureTracking;
       render();
+      if(collapse)$('route-editor').open=false;
       const checkedAt=new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
       const change=previousTotal===null?0:total()-previousTotal;
       const difference=change===0?'': ' · Drive estimate '+Math.abs(change)+' min '+(change>0?'longer':'shorter');
@@ -1853,7 +1927,7 @@
   };
   $('calculate').onclick=()=>{
     startLocation();
-    void calcRoute();
+    void calcRoute({collapse:true});
   };
   $('previous-stop').onclick=()=>{
     const tracking=departureTracking,route=currentRoute();
@@ -1907,6 +1981,7 @@
   document.addEventListener('visibilitychange',refreshRouteOnOpen);
   window.addEventListener('online',refreshJourneyTraffic);
   render();
+  if(!planValid())$('route-editor').open=true;
   if(state.liveLocation)startLocation();
   refreshRouteOnOpen();
   void loadWeather(routeNames().map(name=>selectedPlaces.get(name)));
