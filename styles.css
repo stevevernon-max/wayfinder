@@ -769,3 +769,16 @@ footer{margin:0;padding:0 2px;font-size:11px}
 .wf-next-metrics>div{justify-content:space-between}
 #route-editor .actions #add-stop,#route-editor .actions #toilet-lookup,#route-editor .actions #ev-lookup{font-size:14px;min-height:44px}
 @media(max-width:360px){.wf-next-metrics span{font-size:11px}}
+
+
+/* Route discovery: preserve adjacent stop actions and 44px targets on narrow phones. */
+#route-editor .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
+#route-editor .actions button{justify-content:flex-start;min-height:44px;font-size:14px;text-align:left}
+@media(min-width:500px){#route-editor .actions{grid-template-columns:repeat(4,minmax(0,1fr))}}
+#route-stop-dialog .dialog-head{margin-bottom:8px}
+#route-stop-form .field{margin:12px 0}
+#route-stop-search{min-height:44px;width:100%}
+#route-stop-status{margin-top:14px;line-height:1.5}
+#route-stop-results .ev-station{border:1px solid var(--line);padding:10px 12px}
+#route-stop-results .ev-add{min-height:44px;overflow-wrap:anywhere;display:flex;justify-content:space-between;align-items:center;gap:8px}
+#route-stop-results .ev-add span:last-child{flex:none;font-size:13px}

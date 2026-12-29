@@ -1261,8 +1261,15 @@
     const key=localStorage.getItem('wayfinder.tomtom-key') || window.WAYFINDER_TOMTOM_KEY || '';
     if(!key)return Promise.resolve(Response.json({error:'Add your TomTom key in Settings.'},{status:503}));
   const coordinate = value => typeof value === 'string' && /^-?\d{1,3}(?:\.\d+)?,-?\d{1,3}(?:\.\d+)?$/.test(value);
-  let url;
-  if (coordinate(body?.toiletNear)) {
+  let url, options={};
+  if (typeof body?.alongRouteQuery==='string' && body.alongRouteQuery.trim() && body.alongRouteQuery.length<=100
+    && Array.isArray(body.points) && body.points.length>=2 && body.points.every(point=>
+      Number.isFinite(point.latitude) && Number.isFinite(point.longitude) &&
+      Math.abs(point.latitude)<=90 && Math.abs(point.longitude)<=180)) {
+    url=new URL('https://api.tomtom.com/search/2/searchAlongRoute/'+encodeURIComponent(body.alongRouteQuery.trim())+'.json');
+    url.search=new URLSearchParams({maxDetourTime:'300',limit:'20',detourOffset:'true',sortBy:'detourOffset',spreadingMode:'plan',language:'en-GB'});
+    options={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({route:{points:body.points.map(point=>({lat:point.latitude,lon:point.longitude}))}})};
+  } else if (coordinate(body?.toiletNear)) {
     const [lat, lon] = body.toiletNear.split(',');
     url = new URL('https://api.tomtom.com/search/2/poiSearch/public%20toilet.json');
     url.search = new URLSearchParams({lat, lon, radius:'25000', limit:'12', countrySet:'GB', categorySet:'9932'});
@@ -1291,7 +1298,7 @@
   }
   url.searchParams.set('key', key);
 
-    return fetch(url,{signal,cache:'no-store',credentials:'omit'});
+    return fetch(url,{...options,signal,cache:'no-store',credentials:'omit'});
   }
   async function geocode(address){
     if(address===state.homeAddress && validHomeCoordinate(state.homeCoordinate))return state.homeCoordinate;
@@ -1521,6 +1528,134 @@
       if(!signal.aborted){
         if(button.textContent==='Finding best position…')button.textContent=label;
         for(const choice of $('ev-results').querySelectorAll('.ev-add'))choice.disabled=false;
+      }
+    }
+  }
+
+  // Use the actual route geometry, not a radius around sampled locations.
+  const routeStopDialog=$('route-stop-dialog');
+  let routeStopLookup;
+  const routeStopStatus=message=>{$('route-stop-status').textContent=message;};
+  routeStopDialog.addEventListener('close',()=>routeStopLookup?.abort());
+  $('stop-on-route').onclick=()=>{
+    routeStopLookup?.abort();
+    $('route-stop-query').value='';
+    $('route-stop-results').replaceChildren();
+    $('route-stop-search').disabled=false;
+    routeStopStatus('');
+    routeStopDialog.showModal();
+    $('route-stop-query').focus();
+  };
+  $('route-stop-form').onsubmit=event=>{
+    event.preventDefault();
+    return searchRouteStops($('route-stop-query').value);
+  };
+
+  function routeStopMatches(results,index,existing){
+    return results.flatMap(result=>{
+      const name=result?.poi?.name?.trim();
+      const address=result?.address?.freeformAddress||result?.address?.municipality||'';
+      const lat=result?.position?.lat,lon=result?.position?.lon;
+      const seconds=result?.detourTime;
+      if(!name || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat)>90 || Math.abs(lon)>180 ||
+        !Number.isFinite(seconds) || seconds>300)return [];
+      const coord=lat+','+lon;
+      if(existing.some(value=>{
+        const [a,b]=value.split(',').map(Number);
+        return Math.hypot(lat-a,(lon-b)*Math.cos(lat*Math.PI/180))<0.00045;
+      }))return [];
+      return [{id:result.id||coord,name,address,coord,seconds:Math.max(0,seconds),offset:Number.isFinite(result.detourOffset)?result.detourOffset:Infinity,index}];
+    });
+  }
+
+  async function searchRouteStops(value){
+    routeStopLookup?.abort();
+    const controller=new AbortController();
+    routeStopLookup=controller;
+    const {signal}=controller;
+    const query=String(value||'').trim().slice(0,100);
+    const output=$('route-stop-results'),button=$('route-stop-search');
+    output.replaceChildren();
+    button.disabled=false;
+    const names=routeNames(),signature=JSON.stringify(names);
+    const current=()=>!signal.aborted && signature===JSON.stringify(routeNames());
+    if(!query){routeStopStatus('Enter a place or type of stop.');return;}
+    if(names.some(name=>!name || name==='Home')){routeStopStatus('Complete your start, end and any existing stops first.');return;}
+    button.disabled=true;
+    routeStopStatus('Finding your driving route…');
+    const timeoutSignal=()=>typeof AbortSignal.any==='function'?AbortSignal.any([signal,AbortSignal.timeout(20000)]):signal;
+    try{
+      const cached=currentRoute();
+      const coords=cached?.coords||await Promise.all(names.map(name=>geocode(name)));
+      if(!current())return;
+      let paths=cached?.paths;
+      const validPaths=items=>Array.isArray(items) && items.length===names.length-1 &&
+        items.every(points=>Array.isArray(points) && points.length>=2);
+      if(!validPaths(paths)){
+        const response=await tomTom({coords},timeoutSignal());
+        if(!response.ok)throw Error('Routing unavailable');
+        paths=(await response.json()).routes?.[0]?.legs?.map(leg=>leg.points);
+      }
+      if(!current())return;
+      if(!validPaths(paths))throw Error('Incomplete route');
+      const found=new Map();
+      let failed=0;
+      // Search every leg independently so the selected stop keeps the existing itinerary order.
+      for(let index=0;index<paths.length;index++){
+        if(!current())return;
+        routeStopStatus('Searching route · '+(index+1)+' of '+paths.length+' sections…');
+        try{
+          const response=await tomTom({alongRouteQuery:query,points:paths[index]},timeoutSignal());
+          if(!response.ok)throw Error('Search unavailable');
+          const results=(await response.json()).results;
+          if(!Array.isArray(results))throw Error('Incomplete search');
+          if(!current())return;
+          for(const place of routeStopMatches(results,index,coords)){
+            const previous=found.get(place.id);
+            if(!previous || place.seconds<previous.seconds)found.set(place.id,place);
+          }
+        }catch{if(!current())return;failed++;}
+      }
+      if(!current())return;
+      const matches=[...found.values()].sort((a,b)=>a.index-b.index || a.offset-b.offset || a.seconds-b.seconds);
+      for(const place of matches){
+        const row=document.createElement('div');
+        row.className='ev-station';
+        const add=document.createElement('button');
+        add.type='button';add.className='ev-add';
+        add.setAttribute('aria-label','Add '+place.name+', '+place.address+' as a stop');
+        const name=document.createElement('span');name.textContent=place.name;
+        const action=document.createElement('span');action.textContent='+ Add';
+        add.append(name,action);
+        add.onclick=async()=>{
+          if(!current()){routeStopStatus('Your route has changed. Search again.');return;}
+          add.disabled=true;
+          const label=place.address && !place.name.endsWith(place.address)?place.name+', '+place.address:place.name;
+          selectedPlaces.set(label,place.coord);
+          state.places=Object.fromEntries(selectedPlaces);
+          if(place.index<state.stops.length)state.stops[place.index].drive='';
+          else state.destinationDrive='';
+          state.stops.splice(place.index,0,{name:label,drive:'',stay:20});
+          routeStopDialog.close();
+          render();
+          await calcRoute();
+        };
+        const address=document.createElement('small');address.textContent=place.address;
+        const details=document.createElement('span');details.className='ev-details';
+        details.textContent=place.seconds===0?'No extra driving estimated':'+'+Math.ceil(place.seconds/60)+' min extra driving';
+        const context=document.createElement('small');
+        context.textContent=shortPlace(names[place.index]).split(',')[0]+' → '+shortPlace(names[place.index+1]).split(',')[0];
+        row.append(add,address,details,context);
+        output.append(row);
+      }
+      const count=matches.length;
+      routeStopStatus(count?count+' matching '+(count===1?'stop':'stops')+(failed?' · some sections could not be checked':''):
+        failed?'Could not complete the search. Please try again.':'No matches within 5 extra driving minutes.');
+    }catch{if(current())routeStopStatus('Could not search your driving route. Check your connection or route and try again.');}
+    finally{
+      if(routeStopLookup===controller && !signal.aborted){
+        button.disabled=false;
+        if(!current())routeStopStatus('Your route has changed. Search again.');
       }
     }
   }
@@ -1987,3 +2122,4 @@
   void loadWeather(routeNames().map(name=>selectedPlaces.get(name)));
   if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 })();
+

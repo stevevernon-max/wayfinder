@@ -7,9 +7,9 @@ const source=fs.readFileSync(require.resolve('../app.js'),'utf8');
 function setup(saved={}){
   const elements=new Map();
   function element(){
-    return {value:'',textContent:'',innerHTML:'',dataset:{},style:{setProperty(){}},hidden:false,disabled:false,
+    return {children:[],value:'',textContent:'',innerHTML:'',dataset:{},style:{setProperty(){}},hidden:false,disabled:false,
       parentElement:{hidden:false},classList:{toggle(){},remove(){},add(){}},
-      addEventListener(){},setAttribute(){},removeAttribute(){},append(){},querySelectorAll(){return []},querySelector(){return element()},focus(){}};
+      addEventListener(){},setAttribute(){},removeAttribute(){},append(...children){this.children.push(...children)},replaceChildren(...children){this.children=children},showModal(){this.open=true},close(){this.open=false},querySelectorAll(){return []},querySelector(){return element()},focus(){}};
   }
   const $=id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id)};
   const storage=new Map([['wayfinder.v1',JSON.stringify(saved)]]);
@@ -17,9 +17,9 @@ function setup(saved={}){
   const document={getElementById:$,querySelectorAll:()=>[],createElement:element,addEventListener(){},hidden:false};
   const navigator={onLine:true};
   const window={WayfinderEngine:engine,addEventListener(){}};
-  const context={window,document,navigator,localStorage,setInterval(){},clearTimeout(){},setTimeout(){},console,URL,URLSearchParams,AbortSignal,Response,Date,fetch:async()=>{throw Error('Network disabled by test')}};
+  const context={window,document,navigator,localStorage,setInterval(){},clearTimeout(){},setTimeout(){},console,URL,URLSearchParams,AbortController,AbortSignal,Response,Date,fetch:async()=>{throw Error('Network disabled by test')}};
   const hook='  setInterval(tick,1000);';
-  const injected=source.replace(hook,`  window.testAPI={state,render,tick,trackDeparture,detectStopArrival,routeConfidence,departure,planValid, get tracking(){return departureTracking;}, setRoute(value){routeData=value;}, routeNames, currentRoute,calcRoute, refreshJourneyTraffic, receiveLocation};\n  return;\n`+hook);
+  const injected=source.replace(hook,`  window.testAPI={state,render,tick,trackDeparture,detectStopArrival,routeConfidence,departure,planValid, get tracking(){return departureTracking;}, setRoute(value){routeData=value;}, routeNames, currentRoute,calcRoute, refreshJourneyTraffic, receiveLocation, searchRouteStops};\n  return;\n`+hook);
   vm.runInNewContext(injected,context);
   return {api:window.testAPI,$,context};
 }
@@ -181,4 +181,81 @@ test('dashboard: completed journey retains a way to correct previous stop',()=>{
   assert.equal($('next-stop-metrics').hidden,true);
   assert.equal($('previous-stop').hidden,false);
   assert.equal($('tracker-dot').hidden,true);
+});
+
+
+
+function routeStopFixture(){
+  const coords=['56,-5','56.2,-5','56.3,-5'];
+  const paths=[[{latitude:56,longitude:-5},{latitude:56.1,longitude:-5.02},{latitude:56.2,longitude:-5}],[{latitude:56.2,longitude:-5},{latitude:56.3,longitude:-5}]];
+  const f=setup({start:'A',destination:'C',stops:[{name:'B',drive:20,stay:10}],destinationDrive:15,
+    places:{A:coords[0],B:coords[1],C:coords[2]},cachedRoute:{signature:JSON.stringify(['A','B','C']),coords,paths}});
+  f.context.window.WAYFINDER_TOMTOM_KEY='test-only';
+  return {...f,paths};
+}
+const poi=(id,name,lat,seconds,offset=1000)=>({id,poi:{name},address:{freeformAddress:'Town '+id},position:{lat,lon:-5.01},detourTime:seconds,detourOffset:offset});
+test('route stop: every leg uses actual road geometry and 300-second detour cap, then deduplicates and orders matches',async()=>{
+  const {api,$,context,paths}=routeStopFixture();
+  const calls=[];
+  context.fetch=async(url,options)=>{
+    calls.push({url:new URL(url),options});
+    return Response.json({results:calls.length===1
+      ?[poi('late','McDonald’s Late',56.15,120,9000),poi('early','McDonald’s Early',56.08,300,1000),poi('far','Too far',56.12,301),poi('missing','No time',56.11,undefined)]
+      :[poi('late','McDonald’s Late',56.15,240),poi('next','McDonald’s Next',56.25,0)]});
+  };
+  await api.searchRouteStops("McDonald's");
+  assert.equal(calls.length,2);
+  for(let i=0;i<2;i++){
+    assert.match(decodeURIComponent(calls[i].url.pathname),/searchAlongRoute\/McDonald's\.json/);
+    assert.equal(calls[i].url.searchParams.get('maxDetourTime'),'300');
+    assert.equal(calls[i].url.searchParams.get('spreadingMode'),'plan');
+    assert.equal(calls[i].options.method,'POST');
+    assert.deepEqual(JSON.parse(calls[i].options.body).route.points,paths[i].map(p=>({lat:p.latitude,lon:p.longitude})));
+  }
+  const rows=$('route-stop-results').children;
+  assert.deepEqual(rows.map(row=>row.children[0].children[0].textContent),['McDonald’s Early','McDonald’s Late','McDonald’s Next']);
+  assert.equal(rows[0].children[2].textContent,'+5 min extra driving');
+  assert.match(rows[2].children[2].textContent,/No extra driving/);
+  assert.equal($('route-stop-status').textContent,'3 matching stops');
+});
+test('route stop: adds selected POI before the correct existing stop and retains dwell, then recalculates',async()=>{
+  const {api,$,context}=routeStopFixture();
+  let calls=0;
+  context.fetch=async(url)=>{
+    if(String(url).includes('searchAlongRoute'))return Response.json({results:++calls===1?[poi('early','Cafe',56.08,60)]:[]});
+    if(String(url).includes('open-meteo'))return Response.json({});
+    return Response.json({routes:[{summary:{travelTimeInSeconds:1800},legs:Array.from({length:3},()=>({summary:{travelTimeInSeconds:600},points:[{latitude:56,longitude:-5},{latitude:56.2,longitude:-5}]}))}]});
+  };
+  await api.searchRouteStops('Cafe');
+  await $('route-stop-results').children[0].children[0].onclick();
+  assert.deepEqual(Array.from(api.state.stops,stop=>stop.name),['Cafe, Town early','B']);
+  assert.equal(api.state.stops[0].stay,20);
+  assert.equal(api.state.stops[1].stay,10);
+  assert.equal(api.state.places['Cafe, Town early'],'56.08,-5.01');
+  assert.equal(api.state.destinationDrive,10);
+});
+test('route stop: incomplete route prevents requests; partial failure is not reported as no matches',async()=>{
+  const {api,$,context}=routeStopFixture();
+  let calls=0;
+  context.fetch=async()=>{calls++;return Response.json({}, {status:503});};
+  await api.searchRouteStops('Cafe');
+  assert.equal(calls,2);
+  assert.match($('route-stop-status').textContent,/Could not complete/);
+  api.state.destination='';
+  await api.searchRouteStops('Cafe');
+  assert.equal(calls,2);
+  assert.match($('route-stop-status').textContent,/Complete your start/);
+});
+test('route stop: no matches, unfinished response and stale route are handled without false additions',async()=>{
+  const {api,$,context}=routeStopFixture();
+  context.fetch=async()=>Response.json({results:[]});
+  await api.searchRouteStops('Cafe');
+  assert.match($('route-stop-status').textContent,/No matches/);
+  context.fetch=async()=>Response.json({results:[poi('early','Cafe',56.08,60)]});
+  await api.searchRouteStops('Cafe');
+  const add=$('route-stop-results').children[0].children[0];
+  api.state.destination='D';
+  await add.onclick();
+  assert.equal(api.state.stops.length,1);
+  assert.match($('route-stop-status').textContent,/route has changed/);
 });
