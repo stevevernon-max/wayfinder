@@ -29,7 +29,8 @@ test('actual app: empty stop never displays countdown, schedule or timeline',()=
   $('add-stop').onclick();
   assert.equal(api.planValid(),false);
   assert.equal($('trip-badge').hidden,true);
-  assert.equal($('countdown').textContent,'—');
+  assert.equal($('countdown').hidden,true);
+  assert.equal($('planned-schedule').hidden,true);
   assert.equal($('leave-time').textContent,'—:—');
 });
 test('actual app: saved complete route retains estimate without claiming current traffic',()=>{
@@ -37,7 +38,7 @@ test('actual app: saved complete route retains estimate without claiming current
   api.render();
   assert.equal(api.planValid(),true);
   assert.equal($('trip-badge').hidden,false);
-  assert.match($('trip-badge').textContent,/Estimate|Estimated/);
+  assert.match(fs.readFileSync(require.resolve('../index.html'),'utf8'),/id="trip-badge"[^>]*>Estimate/);
   assert.equal($('trip-badge').dataset.confidence,'estimate');
   assert.equal($('trip-total').textContent,'1h 10m');
 });
@@ -84,7 +85,9 @@ test('actual app: future planned departure is sent to TomTom and all route legs 
   assert.equal(urls.length,2);
   assert.ok(urls[1].searchParams.has('departAt'));
   assert.equal(api.currentRoute().forecastReliable,true);
-  assert.equal($('trip-badge').textContent,'On schedule');
+  assert.equal($('trip-badge').hidden,true);
+  assert.equal($('countdown').hidden,false);
+  assert.match($('countdown').textContent,/^Leave in /);
 });
 test('actual app: incomplete provider response cannot generate a countdown',async()=>{
   const {api,$,context}=setup({start:'A',destination:'B',places:{A:'56,-5',B:'56.2,-5'}});
@@ -107,12 +110,63 @@ test('dashboard: planned route shows ordered stops and clearly labelled estimate
   assert.equal($('timeline').dataset.progressState,'planned');
   assert.equal($('timeline-title').textContent,'Planned timeline');
   assert.equal($('journey-panel').open,true);
-  assert.equal($('next-stop-card').hidden,false);
+  assert.equal($('next-stop-card').hidden,true);
+  assert.equal($('planned-schedule').hidden,false);
+  assert.equal(($('timeline').innerHTML.match(/class="wf-next-label"/g)||[]).length,1);
+  assert.match($('timeline').innerHTML,/class="wf-next-label">Next stop<.*Glenfinnan/);
   assert.equal($('next-stop-card').dataset.mode,'planned');
   assert.equal($('live-stop').textContent,'Glenfinnan');
   assert.equal($('next-arrive-label').textContent,'Planned arrival');
   assert.equal($('journey-panel').hidden,false);
   assert.notEqual($('journey-status').dataset.dashboardTone,'green');
+});
+test('dashboard: the planned highlight switches off when tracking starts and returns on reset',()=>{
+  const {api,$}=setup({start:'A',destination:'C',stops:[{name:'B',drive:20,stay:10}],destinationDrive:30});
+  const rows=Array.from({length:3},()=>({
+    classList:{toggle(name,on){if(name==='planned-next')this.highlighted=on;}},
+    setAttribute(){},removeAttribute(){},querySelectorAll(){return []}
+  }));
+  $('timeline').querySelectorAll=()=>rows;
+  const highlights=()=>rows.map(row=>row.classList.highlighted);
+  api.render();
+  assert.deepEqual(highlights(),[false,true,false]);
+  api.tracking.leftAt=Date.now();
+  api.tick();
+  assert.deepEqual(highlights(),[false,false,false]);
+  assert.equal($('next-stop-card').hidden,false);
+  api.tracking.leftAt=null;
+  api.tick();
+  assert.deepEqual(highlights(),[false,true,false]);
+  assert.equal($('next-stop-card').hidden,true);
+});
+test('dashboard: direct trips mark the destination and keep a single compact departure message',()=>{
+  const {api,$}=setup({start:'A',destination:'B',destinationDrive:20,arrive:'15:15'});
+  const now=Date.now();
+  const show=seconds=>{
+    api.state.plannedTarget={signature:JSON.stringify([['A','B'],'15:15']),timestamp:now+1200000+seconds*1000};
+    api.render();
+    return $('countdown').textContent;
+  };
+  assert.equal(show(-594),'10 min late');
+  assert.equal(show(-3594),'1h late');
+  assert.equal(show(1810),'Leave in 30 min');
+  assert.equal(show(4810),'Leave in 1h 20m');
+  assert.equal(show(40),'Leave in 40s');
+  assert.equal($('next-stop-card').hidden,true);
+  assert.match($('timeline').innerHTML,/class="wf-next-label">Destination<.*<b>B<\/b>/);
+  assert.doesNotMatch($('timeline').innerHTML,/Next stop/);
+});
+test('dashboard: the compact timer still warns about walking back to the starting point',()=>{
+  const now=Date.now();
+  const signature=JSON.stringify(['A','B']);
+  const {api,$}=setup({start:'A',destination:'B',destinationDrive:20,arrive:'15:15',
+    cachedRoute:{signature,coords:['56,-5','56.2,-5'],checkedAt:now,delays:[0],reasons:['']},
+    plannedTarget:{signature:JSON.stringify([['A','B'],'15:15']),timestamp:now+20*60000}});
+  api.render();
+  api.receiveLocation({timestamp:now,coords:{latitude:56.002,longitude:-5,accuracy:5,speed:0}});
+  assert.equal($('start-away').hidden,false);
+  assert.match($('countdown').textContent,/^Walk back .* overdue$/);
+  assert.equal($('start-journey').hidden,false);
 });
 function liveFixture(now,extra={}){
   const names=['A','B','C'],signature=JSON.stringify(names);
@@ -124,6 +178,7 @@ function liveFixture(now,extra={}){
 test('dashboard: live journey with no fresh GPS shows no invented ETA or position',()=>{
   const {api,$}=setup(liveFixture(Date.now()));api.render();
   assert.equal($('live-journey').hidden,false);
+  assert.equal($('next-stop-card').hidden,false);
   assert.equal($('live-eta').textContent,'—');
   assert.equal($('timeline').dataset.progressState,'waiting');
   assert.equal($('journey-panel').open,true);
@@ -147,6 +202,7 @@ test('dashboard: parked stop shows leave-by and final arrival separately',()=>{
   const {api,$}=setup(liveFixture(now,{manualStop:{signature,index:0,arrivedAt:now-600000,parkedAt:{latitude:56.2,longitude:-5}}}));
   api.render();
   assert.equal($('parked-info').hidden,false);
+  assert.equal($('next-stop-card').hidden,false);
   assert.equal($('next-stop-metrics').hidden,true);
   assert.equal($('next-stop-card').dataset.mode,'parked');
   assert.equal($('timeline').dataset.progressState,'parked');

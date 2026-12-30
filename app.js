@@ -22,6 +22,15 @@
   const mins=val=>{const [h,m]=String(val||'0:0').split(':').map(Number);return (h||0)*60+(m||0)};
   const clock=m=>{m=(m%1440+1440)%1440;return `${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`};
   const duration=m=>`${Math.floor(m/60)?`${Math.floor(m/60)}h `:''}${m%60}m`;
+  function departureStatus(seconds,late,walking){
+    const action=walking?'Walk back':'Leave';
+    if(!seconds)return action+' now';
+    const minutes=late?Math.round(seconds/60):Math.floor(seconds/60);
+    const time=seconds<60?seconds+'s':minutes<60?minutes+' min':
+      minutes%60?duration(minutes):minutes/60+'h';
+    if(!late)return action+' in '+time;
+    return walking?'Walk back '+time+' overdue':time+' late';
+  }
   const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch{status('Could not save settings on this device. Check available storage.')}};
   const status=s=>{$('status').textContent=s};
   const loc=v=>isHomeAlias(v)?(state.homeAddress||'Home'):String(v||'').trim();
@@ -378,6 +387,7 @@
       const track='<span class="track'+(marker?' facility-track':'')+(endpoint==='S'?' endpoint-start':endpoint==='E'?' endpoint-end':'')+'">'+(marker?'<span class="facility-marker" role="img" aria-label="'+markerLabel+'">'+marker+'</span>':'')
         +(event.location<events.length-1?'<span class="timeline-segments" aria-hidden="true">'+'<i></i>'+'</span>':'')+'</span>';
       return '<div class="event" style="--leg-height:'+driveHeight+'px;--stay-height:'+stayHeight+'px"><div class="event-times">'+times+'</div>'+track+'<div>'
+        +(index===1?'<span class="wf-next-label">'+(next?'Next stop':'Destination')+'</span>':'')
         +'<div class="event-heading"><b'+(significantDelay?' class="roadworks-location"':'')+'>'+esc(event.title)+(roadworks?'':delay)+'</b>'+rain+'</div>'
         +(details?'<div class="event-details">'+details+'</div>':'')
 +(next?'<div class="leg-drive">'+Math.round(driveMinutes)+' min drive</div>':'')+'</div></div>';
@@ -691,7 +701,9 @@
     const hasUpcoming=Boolean(upcoming);
     const stopCard=$('next-stop-card');
     const canRewind=Boolean(route && (departureTracking.liveLeg>0 || departureTracking.progressHistory?.some(step=>step.signature===route.signature)));
-    stopCard.hidden=!hasUpcoming || (completed && !canRewind);
+    // The plan shows its next stop in the timeline. Keep the live card for ETA and stop controls.
+    const planned=!departureTracking.leftAt && !completed;
+    stopCard.hidden=planned || !hasUpcoming || (completed && !canRewind);
     $('next-stop-label').textContent=completed?'Destination reached':atStop?(returnWalk?.straight>50?'Away from car':'At stop'):nextIndex===timelineEvents.length-1?'Destination':'Next stop';
     $('live-stop').textContent=upcoming?.title||'Waiting for live progress';
     const upcomingStay=nextIndex>0 && nextIndex<timelineEvents.length-1?state.stops[nextIndex-1]:null;
@@ -777,6 +789,7 @@
       progressState==='waiting'?'Timeline, waiting for GPS':progressState==='live'?'Timeline, live GPS progress':'Timeline');
     rows.forEach((row,i)=>{
       row.hidden=false;
+      row.classList.toggle('planned-next',planned && i===nextIndex);
       const isStay=i>0 && i<timelineEvents.length-1 && timelineEvents[i].time>timelineEvents[i].forecastTime;
       const stayCompleted=isStay && (arrived || (tracking && i!==stayIndex &&
         (stayIndex>=0 ? i<stayIndex : i<=Math.max(previous,best?.i ?? previous))));
@@ -867,9 +880,6 @@
     $('start-journey').hidden=underway || !route;
     $('live-margin').hidden=!underway;
     $('margin-label').hidden=!underway;
-    $('countdown').hidden=underway;
-    $('count-label').hidden=underway;
-    $('planned-clock').hidden=underway;
     $('journey-phase').textContent=arrived?'Journey complete':underway?'Journey underway':'';
     $('journey-phase').parentElement.hidden=!underway;
     $('journey-phase').classList.toggle('is-live',underway && !arrived);
@@ -894,7 +904,7 @@
     const seconds=Math.ceil(Math.abs(deadline-now)/1000);
     const late=!underway && hasPlan && deadline<now;
     $('timeline').classList.toggle('departure-overdue',late);
-    $('count-label').textContent=walk?(late?'WALK BACK OVERDUE':'WALK BACK IN'):(late?'LATE BY':'SET OFF IN');
+    $('planned-schedule').hidden=!hasPlan;
     const startAway=$('start-away');
     startAway.hidden=!walk;
     if(walk){
@@ -930,9 +940,8 @@
     const tomorrow=new Date(now);
     tomorrow.setDate(tomorrow.getDate()+1);
     $('trip-title').textContent=!hasPlan?'Plan your trip':target.toDateString()===tomorrow.toDateString()?'Tomorrow’s trip':target.toDateString()===new Date(now).toDateString()?'Today’s trip':'Planned trip';
-    $('trip-badge').hidden=!hasPlan;
+    $('trip-badge').hidden=!hasPlan || confidence==='checked';
     $('trip-badge').dataset.confidence=confidence;
-    $('trip-badge').textContent=confidence!=='checked'?(late?'Estimated late':'Estimate · refresh'):late?'Running late':'On schedule';
     $('trip-arrive').textContent=state.arrive;
     $('trip-total').textContent=hasPlan?duration(total()):'—';
     const tone=!hasPlan?'unknown':late?'late':confidence==='checked'?'early':'unknown';
@@ -949,13 +958,11 @@
     if(!underway && gpsFix && quality==='stale')$('gps-status').textContent='Waiting for fresh GPS';
     $('leave-time').textContent=hasPlan?clock(leave.getHours()*60+leave.getMinutes()):'—:—';
     const countdown=$('countdown');
-    if(!hasPlan) countdown.textContent='—';
-    else if(seconds<60) countdown.textContent=seconds+'s';
-    else {
-      const major=Math.floor(seconds/3600)+'h '+Math.floor(seconds%3600/60)+'m';
-      if(!countdown.querySelector('.count-seconds')) countdown.innerHTML='<span class="count-major"></span> <span class="count-seconds"></span>';
-      countdown.querySelector('.count-major').textContent=major;
-      countdown.querySelector('.count-seconds').textContent=String(seconds%60).padStart(2,'0')+'s';
+    countdown.hidden=!hasPlan || underway;
+    const message=countdown.hidden?'':departureStatus(seconds,late,Boolean(walk));
+    if(countdown.textContent!==message){
+      countdown.textContent=message;
+      countdown.classList.toggle('long-status',message.length>11);
     }
   }
 
