@@ -20,6 +20,22 @@
     if(date.getTime()<=now)date.setDate(date.getDate()+1);
     return date.getTime();
   }
+  // An unstarted, missed departure rolls forward on the local calendar.
+  // Preserve an intentional evening departure until it is actually due.
+  function rolloverTarget(target,minutes,now=Date.now()){
+    if(!Number.isFinite(target) || !validMinutes(minutes) || !Number.isFinite(now))return target;
+    const leave=new Date(target-minutes*60000), today=new Date(now);
+    if(leave.getTime()>now)return target;
+    const next=new Date(today);
+    if(today.getHours()>=17)next.setDate(next.getDate()+1);
+    // Calendar days, not 24-hour intervals: preserve local arrival time over DST.
+    const day=date=>Date.UTC(date.getFullYear(),date.getMonth(),date.getDate())/86400000;
+    const days=day(next)-day(leave);
+    if(days<=0)return target;
+    const shifted=new Date(target);
+    shifted.setDate(shifted.getDate()+days);
+    return shifted.getTime();
+  }
   function forecastDeparture(target,minutes,now=Date.now()){
     const stamp=target-minutes*60000;
     return Number.isFinite(stamp) && stamp>=now+5*60000?new Date(stamp).toISOString():null;
@@ -59,5 +75,5 @@
       return ranges.some(([a,b])=>point>=a && point<b)?'open':'closed';
     }catch{return 'unknown';}
   }
-  return {validMinutes,validClock,validatePlan,arrivalTarget,forecastDeparture,gpsQuality,refreshInterval,openingEstimate};
+  return {validMinutes,validClock,validatePlan,arrivalTarget,rolloverTarget,forecastDeparture,gpsQuality,refreshInterval,openingEstimate};
 });

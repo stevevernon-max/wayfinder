@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const engine=require('../journey-engine.js');
 const source=fs.readFileSync(require.resolve('../app.js'),'utf8');
-function setup(saved={}){
+function setup(saved={},now){
   const elements=new Map();
   function element(){
     return {children:[],open:false,value:'',textContent:'',innerHTML:'',dataset:{},style:{setProperty(){}},hidden:false,disabled:false,
@@ -18,8 +18,9 @@ function setup(saved={}){
   const navigator={onLine:true};
   const window={WayfinderEngine:engine,addEventListener(){}};
   const context={window,document,navigator,localStorage,setInterval(){},clearTimeout(){},setTimeout(){},console,URL,URLSearchParams,AbortController,AbortSignal,Response,Date,fetch:async()=>{throw Error('Network disabled by test')}};
+  if(now!==undefined)context.Date=class extends Date{static now(){return now}};
   const hook='  setInterval(tick,1000);';
-  const injected=source.replace(hook,`  window.testAPI={state,render,tick,trackDeparture,detectStopArrival,routeConfidence,departure,planValid, get tracking(){return departureTracking;}, setRoute(value){routeData=value;}, routeNames, currentRoute,calcRoute, refreshJourneyTraffic, receiveLocation, searchRouteStops};\n  return;\n`+hook);
+  const injected=source.replace(hook,`  window.testAPI={state,render,tick,trackDeparture,detectStopArrival,routeConfidence,departure,planValid, get tracking(){return departureTracking;}, get events(){return timelineEvents;}, refreshRouteOnOpen, setRoute(value){routeData=value;}, routeNames, currentRoute,calcRoute, refreshJourneyTraffic, receiveLocation, searchRouteStops};\n  return;\n`+hook);
   vm.runInNewContext(injected,context);
   return {api:window.testAPI,$,context};
 }
@@ -140,8 +141,8 @@ test('dashboard: the planned highlight switches off when tracking starts and ret
   assert.equal($('next-stop-card').hidden,true);
 });
 test('dashboard: direct trips mark the destination and keep a single compact departure message',()=>{
-  const {api,$}=setup({start:'A',destination:'B',destinationDrive:20,arrive:'15:15'});
-  const now=Date.now();
+  const now=new Date(2026,11,30,14,0).getTime();
+  const {api,$}=setup({start:'A',destination:'B',destinationDrive:20,arrive:'15:15'},now);
   const show=seconds=>{
     api.state.plannedTarget={signature:JSON.stringify([['A','B'],'15:15']),timestamp:now+1200000+seconds*1000};
     api.render();
@@ -161,7 +162,7 @@ test('dashboard: the compact timer still warns about walking back to the startin
   const signature=JSON.stringify(['A','B']);
   const {api,$}=setup({start:'A',destination:'B',destinationDrive:20,arrive:'15:15',
     cachedRoute:{signature,coords:['56,-5','56.2,-5'],checkedAt:now,delays:[0],reasons:['']},
-    plannedTarget:{signature:JSON.stringify([['A','B'],'15:15']),timestamp:now+20*60000}});
+    plannedTarget:{signature:JSON.stringify([['A','B'],'15:15']),timestamp:now+20*60000+30000}});
   api.render();
   api.receiveLocation({timestamp:now,coords:{latitude:56.002,longitude:-5,accuracy:5,speed:0}});
   assert.equal($('start-away').hidden,false);
@@ -337,9 +338,9 @@ test('layout: trip comes first and both trip tools follow the route editor',()=>
   for(const id of ['saved-open','settings-open'])assert.equal(html.split('id="'+id+'"').length,2);
 });
 test('dashboard: the date stays inside the card when the trip starts',()=>{
-  const now=Date.now(), trip=liveFixture(now);
+  const now=new Date(2026,11,30,14,0).getTime(), trip=liveFixture(now);
   delete trip.journeyTracking;
-  const {api,$}=setup({...trip,arrive:'15:15',plannedTarget:{signature:JSON.stringify([['A','B','C'],'15:15']),timestamp:now}});
+  const {api,$}=setup({...trip,arrive:'15:15',plannedTarget:{signature:JSON.stringify([['A','B','C'],'15:15']),timestamp:now}},now);
   api.render();
   const date=new Date(now);
   assert.equal($('trip-title').textContent,'Today · '+date.toLocaleDateString('en-GB',{day:'numeric',month:'short'}));
@@ -418,8 +419,8 @@ test('layout: compact action grid has space for four 44px targets at common iPho
 });
 
 test('overdue unstarted plan displays an independently calculated arrival estimate without changing original target',()=>{
-  const now=Date.now(),target=now-5*60000;
-  const {api,$}=setup({start:'A',destination:'B',destinationDrive:65,arrive:'15:00',plannedTarget:{signature:JSON.stringify([['A','B'],'15:00']),timestamp:target}});
+  const now=new Date(2026,11,30,15,5).getTime(),target=now-5*60000;
+  const {api,$}=setup({start:'A',destination:'B',destinationDrive:65,arrive:'15:00',plannedTarget:{signature:JSON.stringify([['A','B'],'15:00']),timestamp:target}},now);
   api.render();
   assert.equal($('revised-arrival').hidden,false);
   assert.match($('revised-arrival-time').textContent,/\d{2}:\d{2}/);
@@ -477,11 +478,11 @@ test('cancel returns each modal to the opening control and scroll position witho
 
 test('overdue estimates and displayed minutes agree across the half-minute and day boundary',()=>{
   const target=new Date(2026,11,30,23,55).getTime();
-  const {api,$,context}=setup({start:'A',destination:'B',arrive:'23:55',destinationDrive:60,plannedTarget:{signature:JSON.stringify([['A','B'],'23:55']),timestamp:target}});
-  let time=target-60*60000;
+  const {api,$,context}=setup({start:'A',destination:'B',arrive:'23:55',destinationDrive:600,plannedTarget:{signature:JSON.stringify([['A','B'],'23:55']),timestamp:target}});
+  let time=target-600*60000;
   context.Date=class Clock extends Date{static now(){return time}};
-  for(const [sec,clock,delta] of [[269,'23:59','4 min late'],[270,'00:00','5 min late'],[25061,'06:53','6h 58m late']]){
-    time=target-60*60000+sec*1000;
+  for(const [sec,clock,delta] of [[269,'23:59','4 min late'],[270,'00:00','5 min late'],[10761,'02:54','2h 59m late']]){
+    time=target-600*60000+sec*1000;
     api.render();
     assert.ok($('revised-arrival-time').textContent.endsWith(clock),$('revised-arrival-time').textContent);
     assert.equal($('countdown').textContent,delta);
@@ -498,5 +499,78 @@ test('stop editing preserves separate full width controls at phone sizes and kee
     const small=width<=360,mins=small?48:56;
     assert.ok(css.includes('44px minmax(0,1fr) '+mins+'px 44px'));
     assert.ok(width-(small?18:24)-26-2*44-mins-3*(small?3:4)>100);
+  }
+});
+
+test('17:00 rollover: screenshot itinerary becomes tomorrow without losing stops, target time or timeline',()=>{
+  const initial=new Date(2026,11,30,16,59,59).getTime();
+  const target=new Date(2026,11,30,15,0).getTime(), next=new Date(2026,11,31,15,0).getTime();
+  const names=['A','B','C','D','E','F'],signature=JSON.stringify(names);
+  const stops=[{name:'B',drive:3,stay:30},{name:'C',drive:105,stay:60},{name:'D',drive:54,stay:60},{name:'E',drive:5,stay:60}];
+  const plan={start:'A',destination:'F',arrive:'15:00',destinationDrive:44,stops,
+    plannedTarget:{signature:JSON.stringify([names,'15:00']),timestamp:target},
+    cachedRoute:{signature,coords:names.map((_,i)=>'56.'+i+',-5'),checkedAt:initial,forecastReliable:true,delays:[0,0,0,0,0],reasons:["","","","",""]}};
+  const {api,$,context}=setup(plan,initial);
+  let time=initial;
+  context.Date=class extends Date{static now(){return time}};
+  api.render();
+  assert.equal($('trip-title').textContent,'Today · 30 Dec');
+  assert.equal($('revised-arrival').hidden,false);
+  const oldEvents=Array.from(api.events,event=>event.time);
+  time+=1000;
+  api.tick();
+  assert.equal($('trip-title').textContent,'Tomorrow · 31 Dec');
+  assert.equal($('timeline-title').textContent,'Planned timeline');
+  assert.equal($('revised-arrival').hidden,true);
+  assert.equal($('leave-time').textContent,'07:59');
+  assert.equal($('trip-arrive').textContent,'15:00');
+  assert.equal($('trip-total').textContent,'7h 1m');
+  assert.equal($('journey-status').dataset.lateness,'none');
+  assert.equal($('start-journey').hidden,false);
+  assert.equal(api.state.plannedTarget.timestamp,next);
+  assert.deepEqual(Array.from(api.events,event=>event.time),oldEvents.map(stamp=>stamp+86400000));
+  assert.equal(api.routeConfidence(),'estimate');
+  assert.equal(api.currentRoute().forecastReliable,false);
+  const saved=JSON.parse(context.localStorage.getItem('wayfinder.v1'));
+  assert.deepEqual(saved.stops,stops);
+  assert.equal(saved.plannedTarget.timestamp,next);
+  time+=56*60000;
+  api.tick();
+  assert.equal(api.state.plannedTarget.timestamp,next);
+  const reopened=setup(saved,time);
+  reopened.context.navigator.onLine=false;
+  reopened.api.render();
+  assert.equal(reopened.$('trip-title').textContent,'Tomorrow · 31 Dec');
+  assert.equal(reopened.$('revised-arrival').hidden,true);
+});
+test('17:00 rollover: resumes offline after cutoff and catches up after missed days',()=>{
+  const target=new Date(2026,11,30,15,0).getTime();
+  const names=['A','B'],plan={start:'A',destination:'B',arrive:'15:00',destinationDrive:60,
+    plannedTarget:{signature:JSON.stringify([names,'15:00']),timestamp:target}};
+  const {api,$,context}=setup(plan,new Date(2026,11,30,16).getTime());
+  let time=new Date(2026,11,30,16).getTime();
+  context.Date=class extends Date{static now(){return time}};
+  api.render();
+  context.navigator.onLine=false;
+  time=new Date(2026,11,30,17,56).getTime();
+  api.refreshRouteOnOpen();
+  assert.equal($('trip-title').textContent,'Tomorrow · 31 Dec');
+  time=new Date(2027,0,2,12,0).getTime();
+  api.refreshRouteOnOpen();
+  assert.equal($('trip-title').textContent,'Today · 2 Jan');
+  time=new Date(2027,0,2,17,0).getTime();
+  api.refreshRouteOnOpen();
+  assert.equal($('trip-title').textContent,'Tomorrow · 3 Jan');
+});
+test('17:00 rollover: underway or completed journey is never rescheduled at cutoff',()=>{
+  const now=new Date(2026,11,30,17,0).getTime(), target=new Date(2026,11,30,15,0).getTime();
+  for(const arrivedAt of [undefined,now-60000]){
+    const plan=liveFixture(now,{leftAt:now-120000,targetArrival:target,arrivedAt});
+    plan.plannedTarget={signature:JSON.stringify([['A','B','C'],plan.arrive||'15:00']),timestamp:target};
+    const {api,$}=setup(plan,now);
+    api.render();api.tick();
+    assert.equal(api.state.plannedTarget.timestamp,target);
+    assert.equal(api.tracking.targetArrival,target);
+    assert.equal($('live-journey').hidden,false);
   }
 });

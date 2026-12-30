@@ -112,8 +112,8 @@
   let departureSample, arrivalSample, stopArrivalSample;
   function beginJourney(route,timestamp){
     if(departureTracking.signature!==route.signature)departureTracking=newJourneyTracking(route.signature);
+    departureTracking.targetArrival=plannedTarget();
     departureTracking.leftAt=timestamp;
-    departureTracking.targetArrival=departure().getTime()+total()*60000;
     departureSample=undefined;
   }
   function trackDeparture(position){
@@ -259,9 +259,17 @@
   function plannedTarget(){
     const now=Date.now(), signature=JSON.stringify([routeNames(),state.arrive]);
     const saved=state.plannedTarget;
-    if(saved?.signature===signature && Number.isFinite(saved.timestamp) && saved.timestamp>=now-86400000)return saved.timestamp;
-    const timestamp=engine.arrivalTarget(state.arrive,now)??now;
-    if(planValid()){state.plannedTarget={signature,timestamp};persist();}
+    const previous=saved?.signature===signature && Number.isFinite(saved.timestamp);
+    const base=previous?saved.timestamp:engine.arrivalTarget(state.arrive,now)??now;
+    if(!planValid())return base;
+    const timestamp=!departureTracking.leftAt && !departureTracking.arrivedAt
+      ?engine.rolloverTarget(base,total(),now):base;
+    if(timestamp!==base){
+      // Traffic for the missed departure is not a forecast for the new day.
+      const route=currentRoute();
+      if(route){route.checkedAt=0;route.forecastReliable=false;route.plannedDeparture=null;}
+    }
+    if(!previous || timestamp!==base){state.plannedTarget={signature,timestamp};persist();}
     return timestamp;
   }
   function departure(){return new Date(plannedTarget()-total()*60000);}
@@ -882,6 +890,8 @@
       persist();
       renderTimeline();
     }
+    // Rebuild the dated events at the cutoff, including after a suspended tab resumes.
+    if(!departureTracking.leftAt && planValid() && timelineEvents.at(-1)?.time!==plannedTarget())renderTimeline();
     drawProgress();
     const underway=Boolean(departureTracking.leftAt);
     const arrived=departureTracking.arrivedAt;
@@ -1409,7 +1419,9 @@
     void calcRoute();
   }
   function refreshRouteOnOpen(){
-    if(document.hidden || navigator.onLine===false || $('calculate').disabled)return;
+    if(document.hidden)return;
+    tick();
+    if(navigator.onLine===false || $('calculate').disabled)return;
     if(Date.now()-lastRouteAttempt<30000 || routeNames().some(name=>!name || name==='Home'))return;
     const route=currentRoute();
     if(!route || !route.checkedAt || Date.now()-route.checkedAt>5*60000)void calcRoute();
@@ -1466,6 +1478,9 @@
         }
       }
       if(state.arrive!==expectedArrival)return;
+      // A refresh begun before 17:00 may finish after the plan has rolled over.
+      const latestTarget=ongoing?targetArrival:plannedTarget();
+      if(latestTarget!==targetArrival){forecastReliable=false;plannedDeparture=null;}
       const legs=route?.legs;
       if(legs?.length!==names.length-1 || legs.some(leg=>!Number.isFinite(leg.summary?.travelTimeInSeconds)))throw Error('TomTom returned an incomplete route.');
       if(request!==routeRequest || signature!==JSON.stringify(routeNames()))return;
@@ -1478,9 +1493,9 @@
       const minutes=leg=>Math.max(0,Math.round(leg.summary.travelTimeInSeconds/60));
       state.stops.forEach((stop,index)=>{stop.drive=minutes(legs[index]);});
       state.destinationDrive=minutes(legs.at(-1));
-      routeData={signature,coords,checkedAt:Date.now(),plannedDeparture,forecastReliable,distanceMetres:legs.reduce((sum,leg)=>sum+(leg.summary.lengthInMeters||0),0),reasons:trafficReasons(route),paths:legs.map(leg=>leg.points),delays:legs.map(leg=>Math.ceil(Math.max(0,leg.summary.trafficDelayInSeconds||0)/60))};
+      routeData={signature,coords,checkedAt:latestTarget!==targetArrival?0:Date.now(),plannedDeparture,forecastReliable,distanceMetres:legs.reduce((sum,leg)=>sum+(leg.summary.lengthInMeters||0),0),reasons:trafficReasons(route),paths:legs.map(leg=>leg.points),delays:legs.map(leg=>Math.ceil(Math.max(0,leg.summary.trafficDelayInSeconds||0)/60))};
       state.cachedRoute=routeData;
-      if(!ongoing)state.plannedTarget={signature:JSON.stringify([routeNames(),state.arrive]),timestamp:targetArrival};
+      if(!ongoing)state.plannedTarget={signature:JSON.stringify([routeNames(),state.arrive]),timestamp:latestTarget};
       if(gpsFix)trackDeparture(gpsFix);
       state.journeyTracking=departureTracking;
       render();

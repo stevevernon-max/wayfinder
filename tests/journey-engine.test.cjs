@@ -46,3 +46,20 @@ test('opening hours use dated provider ranges and local POI time; outside covera
   assert.equal(e.openingEstimate(range,'Europe/London',Date.parse('2027-01-08T01:00Z'),Date.parse('2026-12-30T18:00Z')),'unknown');
   assert.equal(e.openingEstimate(null,'Europe/London',n,n),'unknown');
 });
+
+test('17:00 rollover uses local departure day and preserves scheduled arrival clock',()=>{
+  const stamp=(day,hour,min=0)=>new Date(2026,11,day,hour,min).getTime();
+  const target=stamp(30,15);
+  assert.equal(e.rolloverTarget(target,421,stamp(30,16,59)),target);
+  assert.equal(e.rolloverTarget(target,421,stamp(30,17)),stamp(31,15));
+  assert.equal(e.rolloverTarget(stamp(31,15),421,stamp(30,18)),stamp(31,15));
+  assert.equal(e.rolloverTarget(target,421,stamp(31,12)),stamp(31,15));
+  assert.equal(e.rolloverTarget(stamp(31,1),600,stamp(30,17)),stamp(32,1));
+  assert.equal(e.rolloverTarget(stamp(30,22),60,stamp(30,17)),stamp(30,22));
+  assert.equal(e.rolloverTarget(stamp(30,22),60,stamp(30,21)),stamp(31,22));
+});
+test('17:00 rollover preserves local arrival clock across the spring DST boundary',()=>{
+  const target=new Date(2027,2,27,15).getTime();
+  const rolled=e.rolloverTarget(target,60,new Date(2027,2,27,17).getTime());
+  assert.equal(rolled,new Date(2027,2,28,15).getTime());
+});
