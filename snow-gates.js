@@ -42,7 +42,7 @@ window.WayfinderSnowGates=(()=>{
         if($('snow-label').textContent!==summary)$('snow-label').textContent=summary;
       }
       if(!dialog.open)return;
-      const checked=fresh?new Date(snapshot.checkedAt).toLocaleTimeString('en-GB',{
+      const checked=Number.isFinite(snapshot?.checkedAt)?new Date(snapshot.checkedAt).toLocaleTimeString('en-GB',{
         hour:'2-digit',minute:'2-digit',timeZone:'Europe/London'
       }):'';
       const message={
@@ -55,7 +55,7 @@ window.WayfinderSnowGates=(()=>{
         (!fresh?'Please check Traffic Scotland before travelling.':
         !snapshot.complete?'Some gates could not be checked.':
         clear?'All listed gates reported open.':'Conditions can change.');
-      $('snow-checked').textContent=(fresh?'Traffic Scotland · Checked '+checked+' UK time. ':'')+caution;
+      $('snow-checked').textContent=(fresh?'Traffic Scotland · Checked '+checked+' UK time. ':checked?'Last successful check '+checked+' UK time · expired. ':'')+caution;
       retry.hidden=clear || (!problem && fresh && snapshot.complete);
       retry.disabled=pending || navigator.onLine===false;
       const rows=alerts.map(gate=>({gate,near:!!nearRoute(gate)}))

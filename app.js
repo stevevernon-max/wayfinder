@@ -390,7 +390,7 @@
         +(index===1?'<span class="wf-next-label">'+(next?'Next stop':'Destination')+'</span>':'')
         +'<div class="event-heading"><b'+(significantDelay?' class="roadworks-location"':'')+'>'+esc(event.title)+(roadworks?'':delay)+'</b>'+rain+'</div>'
         +(details?'<div class="event-details">'+details+'</div>':'')
-+(next?'<div class="leg-drive">'+Math.round(driveMinutes)+' min drive</div>':'')+'</div></div>';
++(next?'<div class="leg-drive">'+duration(Math.round(driveMinutes))+' drive</div>':'')+'</div></div>';
     }).join('');
     drawProgress();
   }
@@ -905,6 +905,16 @@
     const late=!underway && hasPlan && deadline<now;
     $('timeline').classList.toggle('departure-overdue',late);
     $('planned-schedule').hidden=!hasPlan;
+    // Keep the saved target and original timeline intact. Estimate leaving now with
+    // the full remaining plan and any known walk back to the starting vehicle.
+    $('revised-arrival').hidden=!late;
+    if(late){
+      const projected=now+(walk?.milliseconds??0)+total()*60000;
+      const date=new Date(projected);
+      const day=date.toDateString()===new Date(now).toDateString()?'':date.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})+' ';
+      $('revised-arrival-time').textContent=day+formatTime(projected);
+      $('revised-arrival-label').textContent=walk?'If returning now':'If leaving now';
+    }
     const startAway=$('start-away');
     startAway.hidden=!walk;
     if(walk){
@@ -929,7 +939,7 @@
     const panel=$('journey-panel');
     panel.hidden=!hasPlan;
     // Keep the native disclosure's tap target stable while the clock ticks.
-    const title=arrived?'Journey timeline':underway?'Live timeline':'Planned timeline';
+    const title=arrived?'Journey timeline':underway?'Live timeline':late?'Original plan · overdue':'Planned timeline';
     const count=timelineEvents.length?timelineEvents.length+' locations':'';
     if($('timeline-title').textContent!==title)$('timeline-title').textContent=title;
     if($('timeline-count').textContent!==count)$('timeline-count').textContent=count;
@@ -990,6 +1000,7 @@
     tick();
   }
   $('start-journey').addEventListener('click',changeDepartureStatus);
+  $('replan-arrival').onclick=()=>$('arrive-open').onclick();
   $('saved-open').addEventListener('click',()=>{
     const panel=$('saved-trips-panel');
     panel.open=!panel.open;
@@ -1270,7 +1281,7 @@
       Number.isFinite(point.latitude) && Number.isFinite(point.longitude) &&
       Math.abs(point.latitude)<=90 && Math.abs(point.longitude)<=180)) {
     url=new URL('https://api.tomtom.com/search/2/searchAlongRoute/'+encodeURIComponent(body.alongRouteQuery.trim())+'.json');
-    url.search=new URLSearchParams({maxDetourTime:'300',limit:'20',detourOffset:'true',sortBy:'detourOffset',spreadingMode:'plan',language:'en-GB'});
+    url.search=new URLSearchParams({maxDetourTime:'300',limit:'20',detourOffset:'true',sortBy:'detourOffset',spreadingMode:'plan',language:'en-GB',openingHours:'nextSevenDays',timeZone:'iana'});
     options={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({route:{points:body.points.map(point=>({lat:point.latitude,lon:point.longitude}))}})};
   } else if (coordinate(body?.toiletNear)) {
     const [lat, lon] = body.toiletNear.split(',');
@@ -1567,7 +1578,7 @@
         const [a,b]=value.split(',').map(Number);
         return Math.hypot(lat-a,(lon-b)*Math.cos(lat*Math.PI/180))<0.00045;
       }))return [];
-      return [{id:result.id||coord,name,address,coord,seconds:Math.max(0,seconds),offset:Number.isFinite(result.detourOffset)?result.detourOffset:Infinity,index}];
+      return [{id:result.id||coord,name,address,coord,seconds:Math.max(0,seconds),offset:Number.isFinite(result.detourOffset)?result.detourOffset:Infinity,index,hours:result.poi.openingHours,zone:result.poi.timeZone?.ianaId}];
     });
   }
 
@@ -1648,7 +1659,18 @@
         details.textContent=place.seconds===0?'No extra driving estimated':'+'+Math.ceil(place.seconds/60)+' min extra driving';
         const context=document.createElement('small');
         context.textContent=shortPlace(names[place.index]).split(',')[0]+' → '+shortPlace(names[place.index+1]).split(',')[0];
-        row.append(add,address,details,context);
+        const hours=document.createElement('small');
+        const path=paths[place.index];
+        const length=path.slice(1).reduce((sum,point,i)=>sum+metresBetween(path[i],point),0);
+        const initial=planValid()?Math.max(Date.now(),departure().getTime()):null;
+        const legMinutes=place.index<state.stops.length?n(state.stops[place.index].drive):n(state.destinationDrive);
+        const previousMinutes=state.stops.slice(0,place.index).reduce((sum,stop)=>sum+n(stop.drive)+n(stop.stay),0);
+        const arrival=initial!==null && !departureTracking.leftAt && length>0 && Number.isFinite(place.offset)
+          ? initial+(previousMinutes+legMinutes*Math.max(0,Math.min(1,place.offset/length)))*60000+place.seconds*1000:null;
+        const availability=engine.openingEstimate(place.hours,place.zone,arrival);
+        hours.textContent=availability==='unknown'?'Hours unknown · check before visiting':
+          (availability==='open'?'Listed open':'May be closed')+' around '+formatTime(arrival)+' · estimated arrival';
+        row.append(add,address,details,context,hours);
         output.append(row);
       }
       const count=matches.length;

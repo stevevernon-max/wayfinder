@@ -185,3 +185,12 @@ test('worker: stale sources and errors cannot produce a cached all-clear or act 
   assert.equal((await check(new Request(url,{method:'POST'}))).status,405);
   assert.equal(count,0);
 });
+test('expired source retains last successful check timestamp in detail without an all-clear',async()=>{
+  const ui=await setup(data());
+  ui.change(null,8);
+  await ui.check();
+  ui.$('snow-open').onclick();
+  assert.equal(ui.notice.hidden,false);
+  assert.match(ui.$('snow-checked').textContent,/Last successful check/);
+  assert.doesNotMatch(ui.$('snow-checked').textContent,/reported open/);
+});

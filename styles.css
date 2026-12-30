@@ -765,3 +765,12 @@ dialog{max-inline-size:calc(100% - 28px)}
 #snow-retry{min-height:44px;width:100%;border:1px solid var(--line);border-radius:10px;color:var(--blue);font-size:15px}
 #snow-source{display:flex;align-items:center;min-height:44px;color:var(--blue);font-size:15px;font-weight:600}
 @media(max-width:360px){.snow-strip{font-size:.8125rem;gap:5px;padding-inline:8px}}
+
+/* Keep overdue originals visible without mistaking them for a current ETA. */
+#revised-arrival:not([hidden]){grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:9px 0 0;border-top:1px solid #ffffff29}
+#revised-arrival div{min-width:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 8px;font-size:14px}
+#revised-arrival small{flex-basis:100%;color:var(--muted);font-size:12px}
+#revised-arrival strong{font-size:21px;font-variant-numeric:tabular-nums;color:#ffd17d;overflow-wrap:anywhere}
+#replan-arrival{min-height:44px;flex-shrink:0}
+#timeline.departure-overdue .planned-next .wf-next-label{color:var(--muted)}
+#timeline.departure-overdue .planned-next{--green:var(--muted)}

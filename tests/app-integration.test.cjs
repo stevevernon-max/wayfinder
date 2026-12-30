@@ -104,7 +104,7 @@ test('dashboard: incomplete plan hides next stop, timeline and uses neutral tone
   assert.equal($('journey-status').dataset.dashboardTone,'neutral');
 });
 test('dashboard: planned route shows ordered stops and clearly labelled estimates',()=>{
-  const {api,$}=setup({start:'Fort William',destination:'Mallaig',stops:[{name:'Glenfinnan',drive:20,stay:20}],destinationDrive:30});
+  const {api,$}=setup({start:'Fort William',destination:'Mallaig',stops:[{name:'Glenfinnan',drive:20,stay:20}],destinationDrive:30,plannedTarget:{signature:JSON.stringify([['Fort William','Glenfinnan','Mallaig'],'15:00']),timestamp:Date.now()+3*3600000}});
   api.render();
   assert.match($('timeline').innerHTML,/Fort William.*Glenfinnan.*Mallaig/);
   assert.equal($('timeline').dataset.progressState,'planned');
@@ -415,4 +415,28 @@ test('layout: compact action grid has space for four 44px targets at common iPho
     const cols=[.8,1.3,1.3,.8].map(weight=>available*weight/4.2);
     assert.ok(cols.every(col=>col>=44),'four targets at '+width+'px');
   }
+});
+
+test('overdue unstarted plan displays an independently calculated arrival estimate without changing original target',()=>{
+  const now=Date.now(),target=now-5*60000;
+  const {api,$}=setup({start:'A',destination:'B',destinationDrive:65,arrive:'15:00',plannedTarget:{signature:JSON.stringify([['A','B'],'15:00']),timestamp:target}});
+  api.render();
+  assert.equal($('revised-arrival').hidden,false);
+  assert.match($('revised-arrival-time').textContent,/\d{2}:\d{2}/);
+  assert.equal($('trip-arrive').textContent,'15:00');
+  assert.equal(api.state.plannedTarget.timestamp,target);
+  assert.equal($('timeline-title').textContent,'Original plan · overdue');
+  assert.match($('timeline').innerHTML,/1h 5m drive/);
+  api.tracking.leftAt=now;
+  api.tick();
+  assert.equal($('revised-arrival').hidden,true);
+});
+test('route stop requests provider opening hours without adding separate lookups and labels unknown hours',async()=>{
+  const {api,$,context}=routeStopFixture();
+  context.fetch=async(url)=>{
+    assert.equal(new URL(url).searchParams.get('openingHours'),'nextSevenDays');
+    return Response.json({results:[poi('early','Cafe',56.08,60)]});
+  };
+  await api.searchRouteStops('Cafe');
+  assert.match($('route-stop-results').children[0].children.at(-1).textContent,/Hours unknown/);
 });

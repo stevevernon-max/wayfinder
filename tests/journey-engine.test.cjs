@@ -39,3 +39,10 @@ test('traffic refresh is adaptive and bounded',()=>{
   assert.equal(e.refreshInterval({underway:false,minutesToDeparture:120}),1200000);
   assert.equal(e.refreshInterval({underway:false,minutesToDeparture:240}),1800000);
 });
+test('opening hours use dated provider ranges and local POI time; outside coverage is unknown',()=>{
+  const range={mode:'nextSevenDays',timeRanges:[{startTime:{date:'2026-12-30',hour:22,minute:0},endTime:{date:'2026-12-31',hour:2,minute:0}}]};
+  assert.equal(e.openingEstimate(range,'Europe/London',Date.parse('2026-12-31T01:00Z'),Date.parse('2026-12-30T18:00Z')),'open');
+  assert.equal(e.openingEstimate(range,'Europe/London',Date.parse('2026-12-31T05:00Z'),Date.parse('2026-12-30T18:00Z')),'closed');
+  assert.equal(e.openingEstimate(range,'Europe/London',Date.parse('2027-01-08T01:00Z'),Date.parse('2026-12-30T18:00Z')),'unknown');
+  assert.equal(e.openingEstimate(null,'Europe/London',n,n),'unknown');
+});

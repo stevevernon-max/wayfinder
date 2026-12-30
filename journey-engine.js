@@ -36,5 +36,28 @@
     if(minutesToDeparture<=180)return 20*60000;
     return 30*60000;
   }
-  return {validMinutes,validClock,validatePlan,arrivalTarget,forecastDeparture,gpsQuality,refreshInterval};
+  // Compare in the POI's own local calendar, including cross-midnight ranges.
+  function openingEstimate(hours,zone,arrival,checkedAt=Date.now()){
+    if(hours?.mode!=='nextSevenDays' || !Array.isArray(hours.timeRanges) || !zone ||
+      !Number.isFinite(arrival) || !Number.isFinite(checkedAt))return 'unknown';
+    const localStamp=stamp=>{
+      const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',
+        month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(stamp).map(p=>[p.type,p.value]));
+      return Date.parse(parts.year+'-'+parts.month+'-'+parts.day+'T'+parts.hour+':'+parts.minute+':00Z');
+    };
+    const edge=value=>{
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(value?.date||'') || !Number.isInteger(value.hour) ||
+        value.hour<0 || value.hour>24 || !Number.isInteger(value.minute) || value.minute<0 || value.minute>59 ||
+        (value.hour===24 && value.minute!==0))return NaN;
+      return Date.parse(value.date+'T00:00:00Z')+(value.hour*60+value.minute)*60000;
+    };
+    try{
+      const point=localStamp(arrival),start=Math.floor(localStamp(checkedAt)/86400000)*86400000;
+      if(point<start || point>=start+7*86400000 || !hours.timeRanges.length)return 'unknown';
+      const ranges=hours.timeRanges.map(r=>[edge(r.startTime),edge(r.endTime)]);
+      if(ranges.some(([a,b])=>!Number.isFinite(a)||!Number.isFinite(b)||b<=a))return 'unknown';
+      return ranges.some(([a,b])=>point>=a && point<b)?'open':'closed';
+    }catch{return 'unknown';}
+  }
+  return {validMinutes,validClock,validatePlan,arrivalTarget,forecastDeparture,gpsQuality,refreshInterval,openingEstimate};
 });
