@@ -2114,6 +2114,10 @@
     persist();
     tick();
   };
+  // Match only on the device. The public gate snapshot never receives a trip or location.
+  window.WayfinderSnowGates?.start(gate=>currentRoute()?.paths?.some(
+    leg=>roadProgress(leg,gate)?.distance<=1000
+  ));
   setInterval(tick,1000);
   setInterval(refreshJourneyTraffic,15000);
   document.addEventListener('visibilitychange',refreshRouteOnOpen);

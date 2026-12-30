@@ -749,3 +749,18 @@ dialog{max-inline-size:calc(100% - 28px)}
 .ev-station{grid-template-columns:minmax(0,1fr);min-inline-size:0;max-inline-size:100%}
 .ev-station>*{min-inline-size:0;max-inline-size:100%}
 #route-stop-results .ev-add span:first-child{min-inline-size:0;overflow-wrap:anywhere}
+
+/* Compact warning with a full 44px tap target. Hidden notices occupy no space. */
+#snow-notice{margin-block:-6px}
+#snow-open{display:flex;align-items:center;width:100%;min-height:44px;padding:0;background:none;border:0;border-radius:10px;text-align:left}
+.snow-strip{display:flex;align-items:center;gap:7px;width:100%;min-height:32px;padding:5px 10px;border:1px solid #785c30;border-radius:10px;background:var(--wf-amber);color:#ffda90;font-size:.875rem;line-height:1.25;font-weight:650}
+#snow-notice[data-tone="closed"] .snow-strip{border-color:#884149;background:var(--wf-red);color:#ffb1ab}
+.snow-strip svg{flex:none}
+#snow-label{flex:1;min-width:0;overflow-wrap:anywhere}
+#snow-list{margin:0;padding:0;list-style:none;overflow-wrap:anywhere}
+#snow-list li{padding:10px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.4}
+#snow-list strong{display:block;color:#ffda90}
+#snow-list [data-tone="closed"] strong{color:#ffb1ab}
+#snow-checked{font-size:.875rem;line-height:1.4}
+#snow-source{display:flex;align-items:center;min-height:44px;color:var(--blue);font-size:15px;font-weight:600}
+@media(max-width:360px){.snow-strip{font-size:.8125rem;gap:5px;padding-inline:8px}}

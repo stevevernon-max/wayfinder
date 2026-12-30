@@ -331,7 +331,7 @@ test('dashboard: long journeys use only the vertical timeline and preserve all s
 });
 test('layout: trip comes first and both trip tools follow the route editor',()=>{
   const html=fs.readFileSync(require.resolve('../index.html'),'utf8');
-  assert.match(html,/<main class="shell">\s*<section [^>]*id="journey-status"/);
+  assert.match(html,/<main class="shell">\s*<div id="snow-notice"[^>]* hidden>[\s\S]*?<\/div>\s*<section [^>]*id="journey-status"/);
   assert.doesNotMatch(html,/class="wf-(brand|header)"/);
   assert.match(html,/id="route-editor"[\s\S]*?<\/details>\s*<div class="wf-bottom-actions"[\s\S]*?id="saved-open"[\s\S]*?id="settings-open"[\s\S]*?id="saved-trips-panel"/);
   for(const id of ['saved-open','settings-open'])assert.equal(html.split('id="'+id+'"').length,2);

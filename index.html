@@ -9,11 +9,20 @@
   <meta name="apple-mobile-web-app-title" content="Wayfinder">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./road-mark-180.png">
-  <link rel="stylesheet" href="styles.css?v=102">
+  <link rel="stylesheet" href="styles.css?v=103">
   <title>Wayfinder · Journey planner</title>
 </head>
 <body>
   <main class="shell">
+    <div id="snow-notice" role="status" aria-live="polite" aria-atomic="true" hidden>
+      <button id="snow-open" type="button" aria-haspopup="dialog" aria-controls="snow-dialog">
+        <span class="snow-strip">
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3zM12 9v4m0 4h.01"/></svg>
+          <span id="snow-label"></span>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3 5 5-5 5"/></svg>
+        </span>
+      </button>
+    </div>
     <section class="live-journey" id="journey-status" aria-label="Journey status">
       <div class="live-journey-top" hidden><span id="journey-phase"></span></div>
       <div id="planned-status">
@@ -89,6 +98,14 @@
     <details class="card saved" id="saved-trips-panel"><summary>Saved trips</summary><div class="save-row"><input id="trip-name" placeholder="Name this trip" aria-label="Trip name"><button class="primary" id="save-trip">Save</button></div><div id="saved"></div><div><button type="button" class="text-btn" id="import-trips">Import trips</button> <button type="button" class="text-btn" id="export-trips">Export trips</button><input type="file" id="trip-file" accept=".json,application/json" hidden><p class="status" role="status" id="trip-transfer-status"></p></div></details>
     <footer>Plans and settings are stored on this device. <button class="text-btn" id="clear-plan">Clear plan</button></footer>
   </main>
+  <dialog id="snow-dialog" aria-labelledby="snow-title">
+    <div class="settings-form">
+      <header class="dialog-head"><h2 id="snow-title">Scottish snow gates</h2><form method="dialog"><button class="icon-btn" aria-label="Close">×</button></form></header>
+      <p id="snow-checked" class="small-note"></p>
+      <ul id="snow-list"></ul>
+      <a id="snow-source" href="https://www.traffic.gov.scot/traffic-information/snowgates" target="_blank" rel="noopener noreferrer">Check Traffic Scotland ↗</a>
+    </div>
+  </dialog>
   <dialog id="route-stop-dialog" aria-labelledby="route-stop-title">
     <div class="settings-form">
       <header class="dialog-head"><h2 id="route-stop-title">Stop on route</h2><form method="dialog"><button class="icon-btn" aria-label="Close">×</button></form></header>
@@ -126,7 +143,8 @@
   </form></dialog>
   <script src="tomtom-config.js?v=35" defer></script>
   <script src="journey-engine.js?v=95" defer></script>
-  <script src="app.js?v=102" defer></script>
+  <script src="snow-gates.js?v=103" defer></script>
+  <script src="app.js?v=103" defer></script>
 </body>
 </html>
 
