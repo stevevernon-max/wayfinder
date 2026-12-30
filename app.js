@@ -918,16 +918,25 @@
     }
     const confidence=routeConfidence(now);
     const target=new Date(underway && departureTracking.targetArrival?departureTracking.targetArrival:leave.getTime()+total()*60000);
-    $('journey-date').hidden=!hasPlan;
-    $('journey-date').textContent=hasPlan?target.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}):'';
+    const tomorrow=new Date(now);
+    tomorrow.setDate(tomorrow.getDate()+1);
+    const day=target.toDateString();
+    const when=day===new Date(now).toDateString()?'Today':day===tomorrow.toDateString()?'Tomorrow':'';
+    const date=hasPlan?target.toLocaleDateString('en-GB',{weekday:underway || !when?'short':undefined,day:'numeric',month:'short'}):'';
+    $('journey-date').hidden=!hasPlan || !underway;
+    $('journey-date').textContent=underway?date:'';
+    $('trip-title').textContent=!hasPlan?'Plan your trip':when?when+' · '+date:date;
     const panel=$('journey-panel');
     panel.hidden=!hasPlan;
-    $('timeline-title').textContent=arrived?'Journey timeline':underway?'Live timeline':'Planned timeline';
+    // Keep the native disclosure's tap target stable while the clock ticks.
+    const title=arrived?'Journey timeline':underway?'Live timeline':'Planned timeline';
+    const count=timelineEvents.length?timelineEvents.length+' locations':'';
+    if($('timeline-title').textContent!==title)$('timeline-title').textContent=title;
+    if($('timeline-count').textContent!==count)$('timeline-count').textContent=count;
     // Open on entry to a valid plan or live journey, never on an ordinary refresh.
     const nextMode=!hasPlan?null:underway?'live':'planned';
     if(nextMode && nextMode!==timelineMode)panel.open=true;
     timelineMode=nextMode;
-    $('timeline-count').textContent=timelineEvents.length?timelineEvents.length+' locations':'';
     const routeChecked=route?.checkedAt;
     const checkedAge=Number.isFinite(routeChecked)&&routeChecked>0?Math.max(0,Math.floor((now-routeChecked)/60000)):null;
     $('traffic-freshness').textContent=checkedAge===null?'Traffic not checked':(route?.forecastReliable===false?'Traffic estimate':checkedAge>=30?'Traffic stale':'Traffic checked')+' · '+(checkedAge===0?'just now':checkedAge+' min ago');
@@ -937,9 +946,6 @@
     const dashboardTone=underway?(arrivalMargin===null?'neutral':arrivalMargin< -15?'red':arrivalMargin<5 || !trusted?'amber':'green'):
       !hasPlan?'neutral':late?(now-deadline>15*60000?'red':'amber'):confidence!=='checked'?'amber':'green';
     $('journey-status').dataset.dashboardTone=dashboardTone;
-    const tomorrow=new Date(now);
-    tomorrow.setDate(tomorrow.getDate()+1);
-    $('trip-title').textContent=!hasPlan?'Plan your trip':target.toDateString()===tomorrow.toDateString()?'Tomorrow’s trip':target.toDateString()===new Date(now).toDateString()?'Today’s trip':'Planned trip';
     $('trip-badge').hidden=!hasPlan || confidence==='checked';
     $('trip-badge').dataset.confidence=confidence;
     $('trip-arrive').textContent=state.arrive;

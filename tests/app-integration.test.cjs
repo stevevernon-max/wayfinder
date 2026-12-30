@@ -329,6 +329,25 @@ test('dashboard: long journeys use only the vertical timeline and preserve all s
   assert.doesNotMatch(fs.readFileSync(require.resolve('../index.html'),'utf8'),/id="route-tracker"/);
   assert.doesNotMatch(source,/renderTracker\(/);
 });
+test('layout: trip comes first and both trip tools follow the route editor',()=>{
+  const html=fs.readFileSync(require.resolve('../index.html'),'utf8');
+  assert.match(html,/<main class="shell">\s*<section [^>]*id="journey-status"/);
+  assert.doesNotMatch(html,/class="wf-(brand|header)"/);
+  assert.match(html,/id="route-editor"[\s\S]*?<\/details>\s*<div class="wf-bottom-actions"[\s\S]*?id="saved-open"[\s\S]*?id="settings-open"[\s\S]*?id="saved-trips-panel"/);
+  for(const id of ['saved-open','settings-open'])assert.equal(html.split('id="'+id+'"').length,2);
+});
+test('dashboard: the date stays inside the card when the trip starts',()=>{
+  const now=Date.now(), trip=liveFixture(now);
+  delete trip.journeyTracking;
+  const {api,$}=setup({...trip,arrive:'15:15',plannedTarget:{signature:JSON.stringify([['A','B','C'],'15:15']),timestamp:now}});
+  api.render();
+  const date=new Date(now);
+  assert.equal($('trip-title').textContent,'Today · '+date.toLocaleDateString('en-GB',{day:'numeric',month:'short'}));
+  api.tracking.leftAt=now;
+  api.tick();
+  assert.equal($('journey-date').hidden,false);
+  assert.equal($('journey-date').textContent,date.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'}));
+});
 test('dashboard: planned timeline respects closing until a new plan is ready',()=>{
   const {api,$}=setup({start:'A',destination:'B',destinationDrive:20});
   api.render();

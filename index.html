@@ -9,21 +9,16 @@
   <meta name="apple-mobile-web-app-title" content="Wayfinder">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./road-mark-180.png">
-  <link rel="stylesheet" href="styles.css?v=101">
+  <link rel="stylesheet" href="styles.css?v=102">
   <title>Wayfinder · Journey planner</title>
 </head>
 <body>
   <main class="shell">
-    <header class="wf-header">
-      <div class="wf-brand"><img src="./road-mark-180.png" width="34" height="34" alt=""><h1>Wayfinder</h1></div>
-      <div class="wf-header-actions"><button type="button" class="text-btn" id="saved-open" aria-controls="saved-trips-panel" aria-expanded="false">Saved</button><button type="button" class="text-btn" id="settings-open">Settings</button></div>
-    </header>
-    <p class="wf-date" id="journey-date" hidden></p>
     <section class="live-journey" id="journey-status" aria-label="Journey status">
       <div class="live-journey-top" hidden><span id="journey-phase"></span></div>
       <div id="planned-status">
         <div class="wf-plan-heading">
-          <strong id="trip-title">Plan your trip</strong>
+          <h1 id="trip-title">Plan your trip</h1>
           <strong id="countdown" role="timer" hidden></strong>
           <span id="trip-badge" hidden>Estimate · refresh</span>
         </div>
@@ -46,7 +41,10 @@
           <div class="wf-live-margin"><strong id="live-margin" hidden>—</strong><span id="margin-label" hidden>Time to spare</span></div>
           <div class="wf-live-target"><strong id="live-target">—</strong><span>Arrive by</span></div>
         </div>
-        <div id="live-schedule-status" class="wf-schedule-status">Waiting for GPS</div>
+        <div class="wf-live-summary">
+          <span id="live-schedule-status" class="wf-schedule-status">Waiting for GPS</span>
+          <span id="journey-date" hidden></span>
+        </div>
       </div>
     </section>
     <section id="next-stop-card" class="wf-next-card card" aria-label="Next stop" hidden>
@@ -84,6 +82,10 @@
       <div class="actions"><button class="text-btn" id="add-stop" aria-label="Add stop">+ Stop</button><button class="text-btn" id="stop-on-route" aria-label="Add stop on route" aria-haspopup="dialog">+ On route</button><button class="text-btn" id="ev-lookup" aria-label="EV chargers">EV chargers</button><button class="text-btn" id="toilet-lookup" aria-label="Public toilets">Toilets</button></div>
       <div class="route-actions-top"><button class="text-btn" id="calculate">Update travel times</button></div><p class="status" id="status" aria-live="polite">Enter drive times or connect TomTom in Settings for place suggestions and traffic.</p>
     </details>
+    <div class="wf-bottom-actions" role="group" aria-label="Trip tools">
+      <button type="button" class="text-btn" id="saved-open" aria-controls="saved-trips-panel" aria-expanded="false">Saved</button>
+      <button type="button" class="text-btn" id="settings-open" aria-haspopup="dialog" aria-controls="settings">Settings</button>
+    </div>
     <details class="card saved" id="saved-trips-panel"><summary>Saved trips</summary><div class="save-row"><input id="trip-name" placeholder="Name this trip" aria-label="Trip name"><button class="primary" id="save-trip">Save</button></div><div id="saved"></div><div><button type="button" class="text-btn" id="import-trips">Import trips</button> <button type="button" class="text-btn" id="export-trips">Export trips</button><input type="file" id="trip-file" accept=".json,application/json" hidden><p class="status" role="status" id="trip-transfer-status"></p></div></details>
     <footer>Plans and settings are stored on this device. <button class="text-btn" id="clear-plan">Clear plan</button></footer>
   </main>
@@ -124,7 +126,7 @@
   </form></dialog>
   <script src="tomtom-config.js?v=35" defer></script>
   <script src="journey-engine.js?v=95" defer></script>
-  <script src="app.js?v=101" defer></script>
+  <script src="app.js?v=102" defer></script>
 </body>
 </html>
 

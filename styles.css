@@ -588,13 +588,10 @@ button:focus-visible,a[href]:focus-visible,input:focus-visible,textarea:focus-vi
 /* Wayfinder 2.0 — route overview. All presentation derives from the existing journey state. */
 :root{--wf-neutral:#181e28;--wf-green:#112d29;--wf-amber:#332819;--wf-red:#352024;--wf-blue:#83b9ff}
 .shell{max-width:640px;display:flex;flex-direction:column;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 12px calc(env(safe-area-inset-bottom) + 12px)}
-.wf-header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px}
-.wf-brand{display:flex;align-items:center;gap:8px;min-width:0}
-.wf-brand img{object-fit:contain;flex:none;border-radius:8px}
-.wf-brand h1{font-size:clamp(20px,6vw,26px);letter-spacing:-.045em;margin:0;line-height:1.15;font-weight:750}
-.wf-header-actions{display:flex;gap:4px;flex:none}
-.wf-header-actions button{font-size:13px;min-height:44px;min-width:52px;padding:0 9px;background:var(--card);border-radius:10px;border:1px solid var(--line)}
-.wf-date{font-size:13px;color:var(--muted);font-weight:650;margin:0 2px}
+.wf-bottom-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.wf-bottom-actions button{min-height:44px;font-size:15px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.wf-bottom-actions button[aria-expanded="true"]{border-color:var(--blue)}
+.wf-live-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;font-size:13px;font-weight:600;color:var(--muted)}
 #journey-status{margin:0;padding:14px;box-shadow:none;min-width:0;border:1px solid var(--line);border-radius:18px;background:var(--wf-neutral);display:block}
 #journey-status[data-dashboard-tone="green"]{background:var(--wf-green);border-color:#264b40}
 #journey-status[data-dashboard-tone="amber"]{background:var(--wf-amber);border-color:#66502a}
@@ -620,7 +617,7 @@ button:focus-visible,a[href]:focus-visible,input:focus-visible,textarea:focus-vi
 #journey-status[data-phase="planned"][data-dashboard-tone="amber"]{border-color:#916e39}
 #planned-status{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:11px 10px}
 .wf-plan-heading{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
-#trip-title{font-size:14px;line-height:1.2;font-weight:650}
+#trip-title{margin:0;font-size:14px;line-height:1.2;font-weight:650}
 #journey-status #countdown{font-size:clamp(20px,5.9vw,24px);line-height:1.13;letter-spacing:-.035em;font-weight:750;white-space:normal}
 #journey-status #countdown.long-status{font-size:clamp(16px,4.75vw,20px)}
 #journey-status[data-dashboard-tone="green"] #countdown{color:var(--green)}
@@ -669,7 +666,7 @@ button:focus-visible,a[href]:focus-visible,input:focus-visible,textarea:focus-vi
 #parked-info .departure-option small{grid-column:1/-1}
 #parked-info #car-warning:not([hidden]){display:block;font-size:14px}
 .wf-timeline-panel{padding:0 12px;margin:0}
-.wf-timeline-panel>summary{min-height:48px;display:flex;align-items:center;gap:8px;padding:10px 24px 10px 0;font-size:15px;position:relative;list-style:none}
+.wf-timeline-panel>summary{min-height:48px;display:flex;align-items:center;gap:8px;padding:10px 24px 10px 0;font-size:15px;position:relative;list-style:none;cursor:pointer;touch-action:manipulation}
 .wf-timeline-panel>summary::-webkit-details-marker{display:none}
 .wf-timeline-panel>summary small{font-size:12px;font-weight:500;color:var(--muted);margin-left:auto}
 .wf-timeline-panel>summary::after{content:"";width:9px;height:9px;position:absolute;right:2px;top:18px;border:solid var(--blue);border-width:0 2px 2px 0;transform:rotate(45deg)}
@@ -702,7 +699,7 @@ button:focus-visible,a[href]:focus-visible,input:focus-visible,textarea:focus-vi
 #route-editor:not([open])>summary::after{border-color:#112131}
 #saved-trips-panel:not([open]){display:none}
 footer{margin:0;padding:0 2px;font-size:11px}
-@media(max-width:360px){.shell{padding-inline:9px;gap:8px}.wf-brand img{width:28px;height:28px}.wf-header-actions button{min-width:44px;padding-inline:6px}.wf-live-metrics>div+div{padding-left:6px}#journey-status{padding:11px}.wf-next-card{padding:11px}.wf-next-metrics>div+div{padding-left:6px}.wf-live-metrics>div>span{font-size:11px}}
+@media(max-width:360px){.shell{padding-inline:9px;gap:8px}.wf-live-metrics>div+div{padding-left:6px}#journey-status{padding:11px}.wf-next-card{padding:11px}.wf-next-metrics>div+div{padding-left:6px}.wf-live-metrics>div>span{font-size:11px}}
 @media(min-width:760px){.shell{padding-inline:24px}}
 
 /* Visual QA polish: match the dashboard's semantic status and align narrow metrics. */
@@ -736,7 +733,7 @@ html,body{max-width:100%;overflow-x:hidden}
 @supports(overflow:clip){html,body{overflow-x:clip}}
 .shell,.shell>*{min-inline-size:0;max-inline-size:100%}
 .shell{max-inline-size:640px}
-.wf-brand h1,.wf-data-status,.status,.route-heading,.trip-chip,.event-details,.ev-context{overflow-wrap:anywhere}
+.wf-data-status,.status,.route-heading,.trip-chip,.event-details,.ev-context{overflow-wrap:anywhere}
 #journey-status .wf-live-metrics{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.85fr)}
 #journey-status .wf-live-metrics strong,.wf-next-metrics strong{white-space:normal;overflow-wrap:anywhere;min-inline-size:0}
 #timeline .event>div,#timeline .event-heading,#timeline .event-details{min-inline-size:0;max-inline-size:100%}
