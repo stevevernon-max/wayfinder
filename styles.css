@@ -771,3 +771,26 @@ footer{margin:0;padding:0 2px;font-size:11px}
 #route-stop-results .ev-station{border:1px solid var(--line);padding:10px 12px}
 #route-stop-results .ev-add{min-height:44px;overflow-wrap:anywhere;display:flex;justify-content:space-between;align-items:center;gap:8px}
 #route-stop-results .ev-add span:last-child{flex:none;font-size:13px}
+
+/* Phone-width containment: wrap content first, then prevent sideways page pans.
+   Native text editing and vertical wheel/list scrolling remain enabled. */
+html,body{max-width:100%;overflow-x:hidden}
+@supports(overflow:clip){html,body{overflow-x:clip}}
+.shell,.shell>*{min-inline-size:0;max-inline-size:100%}
+.shell{max-inline-size:640px}
+.wf-brand h1,.wf-data-status,.status,.route-heading,.trip-chip,.event-details,.ev-context{overflow-wrap:anywhere}
+#journey-status .wf-live-metrics{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.85fr)}
+#journey-status .wf-live-metrics strong,.wf-next-metrics strong{white-space:normal;overflow-wrap:anywhere;min-inline-size:0}
+#timeline .event>div,#timeline .event-heading,#timeline .event-details{min-inline-size:0;max-inline-size:100%}
+#timeline .timeline-pill{max-inline-size:100%;white-space:normal;overflow-wrap:anywhere}
+#saved .trip-chip{max-inline-size:100%;min-inline-size:0;white-space:normal;text-align:left;overflow-wrap:anywhere}
+#route-editor .actions button{max-inline-size:100%}
+dialog,.settings-form,.place-results,.wheel-picker>div{overflow-x:hidden}
+dialog{max-inline-size:calc(100% - 28px)}
+.settings-form,.settings-form>*,.dialog-head>div,.field input,.field select{min-inline-size:0;max-inline-size:100%}
+.settings-form,.dialog-head h2,.small-note,.place-results button,.ev-station,.ev-add{overflow-wrap:anywhere}
+.dialog-actions{flex-wrap:wrap}
+.place-results{min-inline-size:0;max-inline-size:100%}
+.ev-station{grid-template-columns:minmax(0,1fr);min-inline-size:0;max-inline-size:100%}
+.ev-station>*{min-inline-size:0;max-inline-size:100%}
+#route-stop-results .ev-add span:first-child{min-inline-size:0;overflow-wrap:anywhere}

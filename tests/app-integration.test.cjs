@@ -286,3 +286,21 @@ test('route editor: all four actions are retained, compact and have one responsi
   assert.match(css,/#route-editor \.actions\{display:grid;grid-template-columns:minmax\(44px,\.8fr\) minmax\(44px,1\.3fr\) minmax\(44px,1\.3fr\) minmax\(44px,\.8fr\)/);
   assert.match(css,/#route-editor \.actions button\{[^}]*min-height:44px/);
 });
+
+test('layout: page and vertical scrollers contain horizontal overflow, not content width',()=>{
+  const css=fs.readFileSync(require.resolve('../styles.css'),'utf8');
+  assert.match(css,/html,body\{max-width:100%;overflow-x:hidden\}/);
+  assert.match(css,/@supports\(overflow:clip\)\{html,body\{overflow-x:clip\}\}/);
+  assert.match(css,/#saved \.trip-chip\{[^}]*white-space:normal[^}]*overflow-wrap:anywhere/);
+  assert.match(css,/\.ev-station\{grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(css,/#journey-status \.wf-live-metrics\{grid-template-columns:minmax\(0,1\.15fr\)/);
+  assert.doesNotMatch(css,/overflow-x:\s*auto/);
+});
+test('layout: compact action grid has space for four 44px targets at common iPhone widths',()=>{
+  // CSS geometry only: shell padding, card padding/borders, three 2px gaps.
+  for(const width of [320,375,390,393,402,414,430,440]){
+    const available=width-(width<=360?18:24)-26-6;
+    const cols=[.8,1.3,1.3,.8].map(weight=>available*weight/4.2);
+    assert.ok(cols.every(col=>col>=44),'four targets at '+width+'px');
+  }
+});
