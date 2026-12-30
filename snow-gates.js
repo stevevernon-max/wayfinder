@@ -26,7 +26,7 @@ window.WayfinderSnowGates=(()=>{
     }
     return prefix+' · '+gates.length+(closures.length?' snow gates closed':' snow gate alerts');
   }
-  function start(nearRoute){
+  function start(nearRoute,showPanel=panel=>panel.showModal()){
     const $=id=>document.getElementById(id);
     const notice=$('snow-notice'), dialog=$('snow-dialog');
     let snapshot, pending=false, attempted=0, problem='';
@@ -99,7 +99,7 @@ window.WayfinderSnowGates=(()=>{
     }
     retry.onclick=()=>{attempted=0;void refresh();};
     $('snow-open').onclick=()=>{
-      dialog.showModal();
+      showPanel(dialog,$('snow-open'));
       render();
       if(problem)attempted=0;
       void refresh(true);

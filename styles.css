@@ -561,7 +561,7 @@ body.journey-active #leave-time { font-size: 38px; }
 #route-editor[open]>summary::after,#saved-trips-panel[open]>summary::after{transform:rotate(225deg);top:23px;}
 #route-editor>.route-actions-top{position:static;margin:8px 0;display:block;}
 #route-editor #calculate{display:block;width:100%;min-height:44px;border:0;border-radius:10px;background:#316fc1;color:#fff;font-size:15px;padding:10px;}
-.route-card .stop-row,.route-card .stop-head{grid-template-columns:32px minmax(0,1fr) 56px 36px;gap:4px;}
+.route-card .stop-row,.route-card .stop-head{grid-template-columns:44px minmax(0,1fr) 56px 44px;gap:4px;}
 .route-card .stop-row{min-height:58px;padding-block:3px;}
 .route-card .stop-place{padding:0;gap:4px;}
 .route-card .stop-place textarea{font-size:16px;height:44px;line-height:20px;padding:2px 0;}
@@ -578,7 +578,7 @@ body.journey-active #leave-time { font-size: 38px; }
 .save-row input,.save-row button,.trip-chip,footer button,.dialog-actions button,.dialog-head button,.stop-times-button{min-height:44px;}
 #status{text-align:center;}
 button:focus-visible,a[href]:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px;}
-@media(max-width:360px){.shell{padding-inline:8px;}#timeline{padding:10px;}#timeline .event{grid-template-columns:63px 20px minmax(0,1fr);gap:5px;}.route-card .stop-row,.route-card .stop-head{grid-template-columns:28px minmax(0,1fr) 48px 32px;gap:3px;}.route-card .actions button{font-size:12px;}}
+@media(max-width:360px){.shell{padding-inline:8px;}#timeline{padding:10px;}#timeline .event{grid-template-columns:63px 20px minmax(0,1fr);gap:5px;}.route-card .stop-row,.route-card .stop-head{grid-template-columns:44px minmax(0,1fr) 48px 44px;gap:3px;}.route-card .actions button{font-size:12px;}}
 @media(min-width:760px){.shell{padding-inline:24px;}#timeline .event{grid-template-columns:82px 22px minmax(0,1fr);gap:12px;}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important;}}
 
@@ -774,3 +774,14 @@ dialog{max-inline-size:calc(100% - 28px)}
 #replan-arrival{min-height:44px;flex-shrink:0}
 #timeline.departure-overdue .planned-next .wf-next-label{color:var(--muted)}
 #timeline.departure-overdue .planned-next{--green:var(--muted)}
+
+/* Keep native dialog focus and scroll confined to its content on iPhone. */
+html.plan-dialog-open{overflow:hidden;overscroll-behavior:none}
+.plan-dialog-open body{position:fixed;top:var(--plan-offset);inset-inline:0;overflow:hidden}
+dialog::backdrop{touch-action:none}
+dialog,dialog .settings-form{overscroll-behavior:contain;max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)}
+dialog .field :is(input,select),#route-editor .stop-row .stop-time,#trip-name{font-size:max(16px,1rem)}
+dialog .dialog-head button{min-width:44px}
+#route-editor>summary{scroll-margin-top:calc(env(safe-area-inset-top) + 10px)}
+#route-editor input#start{scroll-margin-bottom:16px}
+#route-editor .stop-place textarea{height:auto;min-height:44px;line-height:1.25;font-size:max(16px,1rem)}

@@ -440,3 +440,63 @@ test('route stop requests provider opening hours without adding separate lookups
   await api.searchRouteStops('Cafe');
   assert.match($('route-stop-results').children[0].children.at(-1).textContent,/Hours unknown/);
 });
+
+test('cancel returns each modal to the opening control and scroll position without changing the plan',()=>{
+  const {$,context}=setup({start:'A',destination:'B',arrive:'15:00',destinationDrive:20});
+  const {document,window,localStorage}=context;
+  const saved=localStorage.getItem('wayfinder.v1');
+  let locked=false,offset=null,scrolls=0,focuses=0;
+  document.documentElement={
+    style:{setProperty(k,v){offset=v},removeProperty(){offset=null}},
+    classList:{add(){locked=true},remove(){locked=false}}
+  };
+  window.scrollY=534;
+  window.scrollTo=({top})=>{assert.equal(top,534);assert.ok(!locked);scrolls++};
+  for(const [trigger,name] of [['settings-open','settings'],['stop-on-route','route-stop-dialog']]){
+    const btn=$(trigger),panel=$(name);
+    const listeners=new Set();
+    panel.addEventListener=(event,fn)=>{if(event==='close')listeners.add(fn)};
+    panel.removeEventListener=(_,fn)=>listeners.delete(fn);
+    btn.isConnected=true;
+    btn.focus=opts=>{assert.ok(opts.preventScroll);focuses++};
+    for(let i=0;i<10;i++){
+      btn.onclick();
+      assert.equal(panel.open,true);
+      assert.ok(locked);
+      assert.equal(offset,'-534px');
+      panel.close();
+      for(const f of listeners)f();
+      assert.ok(!locked);
+      assert.equal(offset,null);
+    }
+  }
+  assert.equal(scrolls,20);
+  assert.equal(focuses,20);
+  assert.equal(localStorage.getItem('wayfinder.v1'),saved);
+});
+
+test('overdue estimates and displayed minutes agree across the half-minute and day boundary',()=>{
+  const target=new Date(2026,11,30,23,55).getTime();
+  const {api,$,context}=setup({start:'A',destination:'B',arrive:'23:55',destinationDrive:60,plannedTarget:{signature:JSON.stringify([['A','B'],'23:55']),timestamp:target}});
+  let time=target-60*60000;
+  context.Date=class Clock extends Date{static now(){return time}};
+  for(const [sec,clock,delta] of [[269,'23:59','4 min late'],[270,'00:00','5 min late'],[25061,'06:53','6h 58m late']]){
+    time=target-60*60000+sec*1000;
+    api.render();
+    assert.ok($('revised-arrival-time').textContent.endsWith(clock),$('revised-arrival-time').textContent);
+    assert.equal($('countdown').textContent,delta);
+    assert.equal(api.state.plannedTarget.timestamp,target);
+  }
+});
+
+test('stop editing preserves separate full width controls at phone sizes and keeps zoom available',()=>{
+  const html=fs.readFileSync(require.resolve('../index.html'),'utf8');
+  const css=fs.readFileSync(require.resolve('../styles.css'),'utf8');
+  assert.doesNotMatch(html,/maximum-scale|user-scalable=no/);
+  assert.match(css,/dialog \.field :is\(input,select\).*font-size:max\(16px,1rem\)/);
+  for(const width of [320,360,375,390,430]){
+    const small=width<=360,mins=small?48:56;
+    assert.ok(css.includes('44px minmax(0,1fr) '+mins+'px 44px'));
+    assert.ok(width-(small?18:24)-26-2*44-mins-3*(small?3:4)>100);
+  }
+});

@@ -17,15 +17,33 @@
   if(!state.homeAddress || !validHomeCoordinate(state.homeCoordinate))delete state.homeCoordinate;
   let trips=[]; try { trips=JSON.parse(localStorage.getItem(TRIPS)||'[]'); if(!Array.isArray(trips)) trips=[]; } catch {}
   const $=id=>document.getElementById(id);
+  // Safari can scroll the plan behind a modal even when its controls are inert.
+  // Anchor the body before native focus and release it only on actual close.
+  function showPlanDialog(panel,opener){
+    if(panel.open)return;
+    const root=document.documentElement, y=window.scrollY;
+    root.style.setProperty('--plan-offset',-y+'px');
+    root.classList.add('plan-dialog-open');
+    const restore=()=>{
+      panel.removeEventListener('close',restore);
+      root.classList.remove('plan-dialog-open');
+      root.style.removeProperty('--plan-offset');
+      window.scrollTo({top:y,behavior:'instant'});
+      if(opener?.isConnected)opener.focus({preventScroll:true});
+    };
+    panel.addEventListener('close',restore);
+    try{panel.showModal();}
+    catch(error){restore();throw error;}
+  }
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const n=v=>Math.max(0,Math.floor(Number(v)||0));
   const mins=val=>{const [h,m]=String(val||'0:0').split(':').map(Number);return (h||0)*60+(m||0)};
   const clock=m=>{m=(m%1440+1440)%1440;return `${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`};
   const duration=m=>`${Math.floor(m/60)?`${Math.floor(m/60)}h `:''}${m%60}m`;
-  function departureStatus(seconds,late,walking){
+  function departureStatus(seconds,late,walking,roundedLateMinutes=Math.round(seconds/60)){
     const action=walking?'Walk back':'Leave';
     if(!seconds)return action+' now';
-    const minutes=late?Math.round(seconds/60):Math.floor(seconds/60);
+    const minutes=late?roundedLateMinutes:Math.floor(seconds/60);
     const time=seconds<60?seconds+'s':minutes<60?minutes+' min':
       minutes%60?duration(minutes):minutes/60+'h';
     if(!late)return action+' in '+time;
@@ -907,9 +925,11 @@
     $('planned-schedule').hidden=!hasPlan;
     // Keep the saved target and original timeline intact. Estimate leaving now with
     // the full remaining plan and any known walk back to the starting vehicle.
+    const lateByMinutes=Math.round((now-deadline)/60000);
     $('revised-arrival').hidden=!late;
     if(late){
-      const projected=now+(walk?.milliseconds??0)+total()*60000;
+      // Use the same rounded interval as the overdue label, including at midnight.
+      const projected=leave.getTime()+(total()+lateByMinutes)*60000;
       const date=new Date(projected);
       const day=date.toDateString()===new Date(now).toDateString()?'':date.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})+' ';
       $('revised-arrival-time').textContent=day+formatTime(projected);
@@ -975,7 +995,7 @@
     $('leave-time').textContent=hasPlan?clock(leave.getHours()*60+leave.getMinutes()):'—:—';
     const countdown=$('countdown');
     countdown.hidden=!hasPlan || underway;
-    const message=countdown.hidden?'':departureStatus(seconds,late,Boolean(walk));
+    const message=countdown.hidden?'':departureStatus(seconds,late,Boolean(walk),lateByMinutes);
     if(countdown.textContent!==message){
       countdown.textContent=message;
       countdown.classList.toggle('long-status',message.length>11);
@@ -1000,7 +1020,16 @@
     tick();
   }
   $('start-journey').addEventListener('click',changeDepartureStatus);
-  $('replan-arrival').onclick=()=>$('arrive-open').onclick();
+  $('replan-arrival').onclick=event=>$('arrive-open').onclick(event);
+  // Only reveal the route on an explicit expansion, never on startup.
+  const editor=$('route-editor');
+  editor.querySelector('summary').addEventListener('click',()=>{
+    if(editor.open)return;
+    requestAnimationFrame(()=>{
+      if(editor.open&&$('start').getBoundingClientRect().bottom>window.innerHeight-16)
+        editor.querySelector('summary').scrollIntoView({block:'start',behavior:'instant'});
+    });
+  });
   $('saved-open').addEventListener('click',()=>{
     const panel=$('saved-trips-panel');
     panel.open=!panel.open;
@@ -1077,11 +1106,11 @@
   }
   const hourWheel=setupWheel('arrival-hour',24);
   const minuteWheel=setupWheel('arrival-minute',60);
-  $('arrive-open').onclick=()=>{
+  $('arrive-open').onclick=event=>{
     closeLookup();
     const [hour,minute]=state.arrive.split(':').map(Number);
     arrivalDialog.returnValue='';
-    arrivalDialog.showModal();
+    showPlanDialog(arrivalDialog,event?.currentTarget||$('arrive-open'));
     hourWheel.select(hour);
     minuteWheel.select(minute);
   };
@@ -1234,7 +1263,7 @@
     void calcRoute();
   };
   const dialog=$('settings'); $('settings-open').onclick=()=>openSettings();
-  function openSettings(){ $('tomtom-key').value=localStorage.getItem('wayfinder.tomtom-key')||''; $('keep-location').checked=Boolean(state.liveLocation); $('home-address').value=state.homeAddress||'';$('provider').value=state.provider||'manual';$('adapter-url').value=state.adapterUrl||'';dialog.showModal() }
+  function openSettings(){ $('tomtom-key').value=localStorage.getItem('wayfinder.tomtom-key')||''; $('keep-location').checked=Boolean(state.liveLocation); $('home-address').value=state.homeAddress||'';$('provider').value=state.provider||'manual';$('adapter-url').value=state.adapterUrl||'';showPlanDialog(dialog,$('settings-open')) }
   function updateHomeAddress(value){
     const next=cleanHomeAddress(value);
     const previous=state.homeAddress;
@@ -1557,8 +1586,7 @@
     $('route-stop-results').replaceChildren();
     $('route-stop-search').disabled=false;
     routeStopStatus('');
-    routeStopDialog.showModal();
-    $('route-stop-query').focus();
+    showPlanDialog(routeStopDialog,$('stop-on-route'));
   };
   $('route-stop-form').onsubmit=event=>{
     event.preventDefault();
@@ -1702,7 +1730,7 @@
     stops.push({name:state.destination,label:'End',event:timelineEvents.at(-1)});
     const places=stops.filter(stop=>stop.name.trim());
     output.textContent=places.length?'Looking up '+label+'…':'Add a stop or destination first.';
-    evDialog.showModal();
+    showPlanDialog(evDialog,$(toilets?'toilet-lookup':'ev-lookup'));
     if(!places.length)return;
     const routeStatus=document.createElement('p');
     routeStatus.className='ev-context';
@@ -2139,7 +2167,7 @@
   // Match only on the device. The public gate snapshot never receives a trip or location.
   window.WayfinderSnowGates?.start(gate=>currentRoute()?.paths?.some(
     leg=>roadProgress(leg,gate)?.distance<=1000
-  ));
+  ),showPlanDialog);
   setInterval(tick,1000);
   setInterval(refreshJourneyTraffic,15000);
   document.addEventListener('visibilitychange',refreshRouteOnOpen);
