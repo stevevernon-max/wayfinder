@@ -762,5 +762,6 @@ dialog{max-inline-size:calc(100% - 28px)}
 #snow-list strong{display:block;color:#ffda90}
 #snow-list [data-tone="closed"] strong{color:#ffb1ab}
 #snow-checked{font-size:.875rem;line-height:1.4}
+#snow-retry{min-height:44px;width:100%;border:1px solid var(--line);border-radius:10px;color:var(--blue);font-size:15px}
 #snow-source{display:flex;align-items:center;min-height:44px;color:var(--blue);font-size:15px;font-weight:600}
 @media(max-width:360px){.snow-strip{font-size:.8125rem;gap:5px;padding-inline:8px}}

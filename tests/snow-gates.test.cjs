@@ -30,8 +30,8 @@ async function setup(initial,hidden=false){
     change(value,minutes){result=value;time+=minutes*60000;}};
 }
 
-test('publisher: incomplete data cannot report all clear, equivalent gates stay distinct',async()=>{
-  const {snapshot}=await import('../scripts/check-snow-gates.mjs');
+test('worker: incomplete data cannot report all clear, equivalent gates stay distinct',async()=>{
+  const {snapshot}=await import('../snow-worker/index.mjs');
   const gates=[32,34,35,36,37,38,39,40,41,42,43,44,46,47,48,52,53,54,55].map(sid=>
     ({sid:String(sid),route:'A82',currentStatus:'Open',realWorldLocation:'Test',lat:'56.4',lng:'-5'}));
   const source={status:'ok',results:gates};
@@ -56,14 +56,14 @@ test('all reported open: no banner, one anonymous request, hidden tabs pause',as
   assert.equal(ui.requests[0].options.cache,'no-store');
   assert.equal(ui.requests[0].options.referrerPolicy,'no-referrer');
   assert.equal(ui.requests[0].options.credentials,'omit');
-  assert.match(ui.requests[0].url,/\/snow-gate-data\/gates.json$/);
+  assert.equal(ui.requests[0].url,'https://wayfinder-snow-gates.steve-vernon.workers.dev/gates.json');
 });
 test('closure: one compact warning, detail order prioritises the trip, reopens automatically',async()=>{
   const ui=await setup(data(glencoe));
   assert.equal(ui.notice.hidden,false);
   assert.equal(ui.notice.dataset.tone,'closed');
   assert.equal(ui.label.textContent,'A82 Glencoe · Snow gate closed');
-  ui.change(data(glencoe,a9),5);
+  ui.change({...data(glencoe,a9),checkedAt:now+2*60000},2);
   await ui.check();
   assert.match(ui.label.textContent,/2 snow gates closed/);
   ui.$('snow-open').onclick();
@@ -72,7 +72,7 @@ test('closure: one compact warning, detail order prioritises the trip, reopens a
   assert.equal(rows.length,2);
   assert.match(rows[0].textContent,/A9 · Dalwhinnie/);
   assert.match(rows[0].children[0].textContent,/Near your route/);
-  ui.change(data(),5);
+  ui.change({...data(),checkedAt:now+4*60000},2);
   await ui.check();
   assert.equal(ui.notice.hidden,true);
   assert.equal(ui.$('snow-list').children.length,0);
@@ -89,7 +89,7 @@ test('stale, missing, malformed, incomplete or future results never signal open'
   for(const input of [null,{}, {...data(),complete:false},data({}),{...data(a9),checkedAt:now-1800000},{...data(),checkedAt:now+180001}]){
     const ui=await setup(input);
     assert.equal(ui.notice.hidden,false);
-    assert.match(ui.label.textContent,/Check status/);
+    assert.match(ui.label.textContent,/Check status|unavailable|overdue|failed|Offline/);
     assert.equal(ui.notice.dataset.tone,'warning');
   }
 });
@@ -100,10 +100,88 @@ test('preserve a recent closure during a network outage, retire it at expiry, re
   assert.match(ui.label.textContent,/closed/);
   ui.change(null,31);
   await ui.check();
-  assert.match(ui.label.textContent,/Check status/);
+  assert.match(ui.label.textContent,/Check status|unavailable|overdue|failed|Offline/);
   ui.change({...data(),checkedAt:now+31*60000},0);
   ui.navigator.onLine=true;
   ui.events.online();
   await settle();
   assert.equal(ui.notice.hidden,true);
+});
+
+test('a failed check retries when opened and a manual retry can recover immediately',async()=>{
+  const ui=await setup(null);
+  assert.match(ui.label.textContent,/Connection failed/);
+  ui.$('snow-open').onclick();
+  await settle();
+  assert.equal(ui.requests.length,2);
+  assert.equal(ui.$('snow-retry').hidden,false);
+  assert.match(ui.$('snow-checked').textContent,/couldn’t reach/);
+  ui.change(data(glencoe),0);
+  ui.$('snow-retry').onclick();
+  await settle();
+  assert.equal(ui.requests.length,3);
+  assert.equal(ui.$('snow-retry').hidden,true);
+  assert.match(ui.label.textContent,/Glencoe · Snow gate closed/);
+});
+
+test('an old all-clear triggers a new check on tap with no manual publishing step',async()=>{
+  const ui=await setup({...data(),checkedAt:now-89*60000});
+  assert.match(ui.label.textContent,/overdue/);
+  ui.change(data(),0);
+  ui.$('snow-open').onclick();
+  await settle();
+  assert.equal(ui.notice.hidden,true);
+  assert.match(ui.$('snow-checked').textContent,/reported open/);
+});
+
+const page=()=>[32,34,35,36,37,38,39,40,41,42,43,44,46,47,48,52,53,54,55].map(id=>
+  `<div class="item"><div class="fore">
+    <p><span class="label">Status: </span>${id===32?'Closed':'Open'}</p>
+    <p><span class="label">Route: </span>A82</p>
+    <p><span class="label">Location: </span>Glencoe</p>
+    </div><a href="/more-details?sid=${id}&amp;type=snowgates">More details</a></div>`
+).join('');
+const url='https://wayfinder-snow-gates.steve-vernon.workers.dev/gates.json';
+const origin='https://stevevernon-max.github.io';
+
+test('official list: checks the current public page, shares only fresh data, never passes device details',async()=>{
+  const {serve}=await import('../snow-worker/index.mjs');
+  let calls=0,stored;
+  const cache={async match(){return stored?.clone()},async put(key,value){stored=value}};
+  const ctx={waitUntil(){}};
+  const load=async (path,opts)=>{
+    calls++;
+    assert.equal(path,'https://www.traffic.gov.scot/traffic-information/snowgates');
+    assert.equal(new Headers(opts.headers).has('cookie'),false);
+    assert.equal(new Headers(opts.headers).has('referer'),false);
+    return new Response(page());
+  };
+  const check=()=>serve(new Request(url,{headers:{Origin:origin,Cookie:'test=local'}}),ctx,cache,load);
+  const res=await check();
+  assert.equal(res.status,200);
+  assert.equal(res.headers.get('access-control-allow-origin'),origin);
+  assert.equal(res.headers.get('cache-control'),'no-store');
+  const answer=await res.json();
+  assert.equal(answer.complete,true);
+  assert.equal(answer.alerts.length,1);
+  assert.equal(answer.alerts[0].name,'Glencoe');
+  assert.equal(answer.alerts[0].status,'Closed');
+  assert.deepEqual(await (await check()).json(),answer);
+  assert.equal(calls,1);
+  stored=Response.json({...data(),checkedAt:now-61000});
+  assert.equal((await (await check()).json()).alerts.length,1);
+  assert.equal(calls,2);
+});
+
+test('worker: stale sources and errors cannot produce a cached all-clear or act as an open proxy',async()=>{
+  const {serve}=await import('../snow-worker/index.mjs');
+  let count=0;
+  const check=(req,load)=>serve(req,{waitUntil(){}},{match:async()=>null,put:async()=>{count++;}},load);
+  for(const load of [async()=>new Response(page(),{headers:{Age:'300'}}),async()=>new Response('down',{status:503}),async()=>new Response('unexpected')]){
+    assert.equal((await check(new Request(url),load)).status,503);
+  }
+  assert.equal((await check(new Request(url,{headers:{Origin:'https://example.invalid'}}))).status,403);
+  assert.equal((await check(new Request(url+'?trip=private'))).status,404);
+  assert.equal((await check(new Request(url,{method:'POST'}))).status,405);
+  assert.equal(count,0);
 });
