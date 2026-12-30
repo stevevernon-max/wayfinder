@@ -105,7 +105,8 @@ test('dashboard: planned route shows ordered stops and clearly labelled estimate
   api.render();
   assert.match($('timeline').innerHTML,/Fort William.*Glenfinnan.*Mallaig/);
   assert.equal($('timeline').dataset.progressState,'planned');
-  assert.equal($('journey-panel').open,false);
+  assert.equal($('timeline-title').textContent,'Planned timeline');
+  assert.equal($('journey-panel').open,true);
   assert.equal($('next-stop-card').hidden,false);
   assert.equal($('next-stop-card').dataset.mode,'planned');
   assert.equal($('live-stop').textContent,'Glenfinnan');
@@ -271,6 +272,42 @@ test('dashboard: long journeys use only the vertical timeline and preserve all s
   assert.equal($('timeline-count').textContent,'5 locations');
   assert.doesNotMatch(fs.readFileSync(require.resolve('../index.html'),'utf8'),/id="route-tracker"/);
   assert.doesNotMatch(source,/renderTracker\(/);
+});
+test('dashboard: planned timeline respects closing until a new plan is ready',()=>{
+  const {api,$}=setup({start:'A',destination:'B',destinationDrive:20});
+  api.render();
+  const panel=$('journey-panel');
+  panel.open=false;
+  api.tick();
+  api.render();
+  assert.equal(panel.open,false);
+  api.state.destination='';
+  api.render();
+  assert.equal(panel.hidden,true);
+  api.state.destination='C';
+  api.render();
+  assert.equal(panel.hidden,false);
+  assert.equal(panel.open,true);
+});
+test('dashboard: selecting a saved trip opens its plan even after closing another',()=>{
+  const {api,$}=setup({start:'A',destination:'B',destinationDrive:20});
+  api.render();
+  $('save-trip').onclick();
+  api.state.destination='C';
+  api.render();
+  $('journey-panel').open=false;
+  $('saved').onclick({target:{dataset:{},closest:()=>({dataset:{load:'0'}})}});
+  assert.equal(api.state.destination,'B');
+  assert.equal($('journey-panel').open,true);
+});
+test('dashboard: starting a journey reopens a manually closed planned timeline',()=>{
+  const {api,$}=setup({start:'A',destination:'B',destinationDrive:20});
+  api.render();
+  $('journey-panel').open=false;
+  api.tracking.leftAt=Date.now();
+  api.tick();
+  assert.equal($('timeline-title').textContent,'Live timeline');
+  assert.equal($('journey-panel').open,true);
 });
 test('dashboard: live timeline opens once but respects closing it',()=>{
   const {api,$}=setup(liveFixture(Date.now()));api.render();

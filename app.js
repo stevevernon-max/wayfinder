@@ -842,7 +842,7 @@
     });
   }
   function renderTrips(){ $('saved').innerHTML=trips.length?trips.map((t,i)=>`<button class="trip-chip" data-load="${i}">${esc(t.name)}<span data-delete="${i}" aria-label="Delete">×</span></button>`).join(''):'<span class="empty">Saved journeys appear here.</span>'; }
-  let timelineWasUnderway=false;
+  let timelineMode=null;
   function tick(){
     const now=Date.now();
     if(departureTracking.arrivedAt && now-departureTracking.arrivedAt>=3600000){
@@ -913,9 +913,10 @@
     const panel=$('journey-panel');
     panel.hidden=!hasPlan;
     $('timeline-title').textContent=arrived?'Journey timeline':underway?'Live timeline':'Planned timeline';
-    // Open once when a journey starts or resumes; leave the user's later toggle alone.
-    if(hasPlan && underway && !timelineWasUnderway)panel.open=true;
-    timelineWasUnderway=hasPlan && underway;
+    // Open on entry to a valid plan or live journey, never on an ordinary refresh.
+    const nextMode=!hasPlan?null:underway?'live':'planned';
+    if(nextMode && nextMode!==timelineMode)panel.open=true;
+    timelineMode=nextMode;
     $('timeline-count').textContent=timelineEvents.length?timelineEvents.length+' locations':'';
     const routeChecked=route?.checkedAt;
     const checkedAge=Number.isFinite(routeChecked)&&routeChecked>0?Math.max(0,Math.floor((now-routeChecked)/60000)):null;
@@ -1197,7 +1198,17 @@
     }
   };
   $('save-trip').onclick=()=>{if(!state.destination.trim()){status('Add a destination before saving this trip.');return}const name=$('trip-name').value.trim()||`${loc(state.destination)} trip`;trips=trips.filter(t=>t.name!==name.trim());trips.push({name:name.trim(),start:state.start,destination:state.destination,arrive:state.arrive,stops:state.stops.map(s=>({...s})),destinationDrive:state.destinationDrive||'',destinationCloses:state.destinationCloses||'',destinationArrivalBy:state.destinationArrivalBy||''});try{localStorage.setItem(TRIPS,JSON.stringify(trips))}catch{status('Could not save this trip in browser storage.');return}$('trip-name').value='';renderTrips();status(`Saved “${name.trim()}”.`)};
-  $('saved').onclick=e=>{const del=e.target.dataset.delete,load=e.target.closest('[data-load]')?.dataset.load;if(del!==undefined){trips.splice(+del,1);localStorage.setItem(TRIPS,JSON.stringify(trips));renderTrips();return}if(load===undefined)return;const t=trips[+load];delete state.plannedTarget;Object.assign(state,{...t,destinationCloses:t.destinationCloses||'',destinationArrivalBy:t.destinationArrivalBy||'',stops:t.stops.map(stop=>({...stop}))});render();void calcRoute()};
+  $('saved').onclick=e=>{
+    const del=e.target.dataset.delete,load=e.target.closest('[data-load]')?.dataset.load;
+    if(del!==undefined){trips.splice(+del,1);localStorage.setItem(TRIPS,JSON.stringify(trips));renderTrips();return}
+    if(load===undefined)return;
+    const t=trips[+load];
+    delete state.plannedTarget;
+    Object.assign(state,{...t,destinationCloses:t.destinationCloses||'',destinationArrivalBy:t.destinationArrivalBy||'',stops:t.stops.map(stop=>({...stop}))});
+    timelineMode=null;
+    render();
+    void calcRoute();
+  };
   const dialog=$('settings'); $('settings-open').onclick=()=>openSettings();
   function openSettings(){ $('tomtom-key').value=localStorage.getItem('wayfinder.tomtom-key')||''; $('keep-location').checked=Boolean(state.liveLocation); $('home-address').value=state.homeAddress||'';$('provider').value=state.provider||'manual';$('adapter-url').value=state.adapterUrl||'';dialog.showModal() }
   function updateHomeAddress(value){
