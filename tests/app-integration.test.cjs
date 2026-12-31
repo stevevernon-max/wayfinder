@@ -634,3 +634,67 @@ test('17:00 rollover: underway or completed journey is never rescheduled at cuto
     assert.equal($('live-journey').hidden,false);
   }
 });
+
+function sixLocations(extra={}){
+  const now=Date.now(),names=['Origin','A','B','C','Quarry','Shore'],signature=JSON.stringify(names);
+  const points=names.map((_,i)=>({latitude:56+i/10,longitude:-5}));
+  const paths=points.slice(1).map((p,i)=>[points[i],p]);
+  const {api,$}=setup({start:'Origin',destination:'Shore',destinationDrive:20,
+    stops:names.slice(1,-1).map(name=>({name,drive:20,stay:30})),
+    cachedRoute:{signature,coords:points.map(p=>p.latitude+',-5'),paths,delays:[],reasons:[],checkedAt:now},
+    journeyTracking:{version:2,signature,leftAt:now-3600000,liveLeg:0,...extra}});
+  const rows=names.map(()=>({classList:{toggle(){}},setAttribute(){},removeAttribute(){},querySelectorAll(){return []}}));
+  const label={textContent:'Arrive',dataset:{}},time={};
+  rows.at(-1).querySelector=q=>q.endsWith('small')?label:time;
+  $('timeline').querySelectorAll=()=>rows;
+  api.render();
+  const send=(age,latitude,options={})=>api.receiveLocation({timestamp:now-age,coords:{latitude,longitude:-5,accuracy:8,speed:12,...options}});
+  return {api,$,send,label,time,visible:()=>names.filter((_,i)=>!rows[i].hidden)};
+}
+test('resume on final road requires two distinct forward fixes, then previous stop restores rows',()=>{
+  const {api,$,send,visible}=sixLocations();
+  send(16000,56.45);api.tick();api.tick();
+  assert.equal(visible().length,6);
+  send(10000,56.451);
+  assert.deepEqual(visible(),['Quarry','Shore']);
+  assert.equal($('timeline-count').textContent,'2 locations');
+  assert.equal($('live-stop').textContent,'Shore');
+  assert.equal(api.events.length,6);
+  $('previous-stop').onclick();
+  send(7000,56.452);send(0,56.453);
+  assert.deepEqual(visible(),['C','Quarry','Shore']);
+});
+test('near destination while moving is not arrival, stopped fixes complete the journey',()=>{
+  const {api,$,send,visible,label,time}=sixLocations({liveLeg:4});
+  send(12000,56.5);
+  assert.equal($('gps-status').textContent,'Near destination');
+  assert.equal(label.textContent,'Est.');
+  assert.equal(time.textContent,$('live-eta').textContent);
+  assert.equal(api.tracking.arrivedAt,undefined);
+  send(6000,56.5,{speed:0});send(0,56.5,{speed:0});
+  assert.ok(api.tracking.arrivedAt);
+  assert.equal(label.textContent,'Arrived');
+  assert.equal(time.textContent,$('live-eta').textContent);
+  assert.deepEqual(visible(),['Quarry','Shore']);
+});
+test('poor fixes, a shared road, reverse travel and off-route projections cannot advance progress',()=>{
+  const {api,send}=sixLocations();
+  send(26000,56.04);send(24000,56.45,{accuracy:60});send(18000,56.451,{accuracy:60});
+  send(16000,56.46);send(10000,56.45);
+  api.currentRoute().paths[2]=api.currentRoute().paths[4];
+  send(8000,56.451);send(2000,56.452);send(0,56.49,{longitude:-4.9});
+  assert.equal(api.tracking.liveLeg,0);
+  assert.ok(Math.abs(api.tracking.lastProgress.progress-.4)<.01);
+});
+test('parked keeps one preceding location, leaving moves the window even offline',()=>{
+  const {api,$,visible}=sixLocations({liveLeg:2,manualStop:{signature:JSON.stringify(['Origin','A','B','C','Quarry','Shore']),index:2,arrivedAt:Date.now()}});
+  assert.deepEqual(visible(),['B','C','Quarry','Shore']);
+  $('advance-stop').onclick();
+  assert.deepEqual(visible(),['C','Quarry','Shore']);
+});
+test('reopening at a later stop recognises the shared endpoint and confirms parking',()=>{
+  const {api,send,visible}=sixLocations();
+  send(14000,56.3,{speed:0});send(8000,56.3,{speed:0});send(0,56.3,{speed:0});
+  assert.equal(api.tracking.manualStop.index,2);
+  assert.deepEqual(visible(),['B','C','Quarry','Shore']);
+});

@@ -649,23 +649,16 @@
     const manualStop=departureTracking.manualStop;
     const atStop=tracking && manualStop?.signature===route.signature && state.stops[manualStop.index];
     if(tracking && fresh && !atStop){
-      const paths=route.coords.slice(0,-1).map((coordinate,i)=>route.paths?.[i]?.length>=2
-        ? route.paths[i] : [walkBackPoint(coordinate),walkBackPoint(route.coords[i+1])]);
-      const candidates=paths.map((points,i)=>{
-        const match=roadProgress(points,gpsFix.coords);
-        return match && {i,...match};
-      }).filter(match=>match && (departureTracking.manualRewind?match.i===previous:match.i>=previous && !state.stops.slice(previous,match.i).some(stop=>n(stop.stay)>0))).sort((a,b)=>a.distance-b.distance);
-      const closest=candidates[0];
-      const current=candidates.find(match=>match.i===previous);
-      best=current && closest && current.distance<=closest.distance+Math.max(25,gpsFix.coords.accuracy)
-        ? current : closest;
-      const nearby=best && best.distance<=Math.max(120,gpsFix.coords.accuracy*2);
-      // Keep the next planned stop when off route until GPS clearly rejoins a later leg.
-      if(!nearby)best=current||best;
-      if(best && timelineEvents[best.i+1]){
-        const {i,progress}=best;
-        // Do not skip a planned stay just because a later leg shares the same road.
-        if(nearby && !state.stops.slice(previous,i).some(stop=>n(stop.stay)>0))departureTracking.liveLeg=i;
+      const path=route.paths?.[previous];
+      const points=path?.length>=2?path:route.coords.slice(previous,previous+2).map(point=>walkBackPoint(point));
+      const match=roadProgress(points,gpsFix.coords);
+      if(match && timelineEvents[previous+1]){
+        const nearby=match.distance<=Math.max(120,gpsFix.coords.accuracy*2);
+        const saved=departureTracking.lastProgress;
+        // A perpendicular projection far from the road is not evidence of progress.
+        const progress=nearby?match.progress:saved?.signature===route.signature && saved.i===previous?saved.progress:0;
+        const i=previous;
+        best={i,progress,distance:match.distance};
         const next=timelineEvents[i+1];
         const drive=n(i<state.stops.length?state.stops[i].drive:state.destinationDrive)*60000;
         const stays=state.stops.slice(i).reduce((sum,stop)=>sum+n(stop.stay),0)*60000;
@@ -678,7 +671,9 @@
         liveEta=routed?Math.max(now,estimate.time+estimate.seconds*1000)+stays:now+plannedRemaining+rejoinTime;
         const target=departureTracking.targetArrival||timelineEvents.at(-1).time;
         arrivalMargin=Math.round((target-liveEta)/60000);
-        $('gps-status').textContent=nearby ? Math.round(progress*100)+'% of current leg'
+        $('gps-status').textContent=nearby ? (metresBetween(gpsFix.coords,walkBackPoint(route.coords[i+1]))<=120
+          ? (i===state.stops.length?'Near destination':'Near stop')
+          : Math.min(99,Math.round(progress*100))+'% of current leg')
           : routed ? 'Off route · ETA via remaining stops' : 'Off route · approximate ETA while checking roads';
         refreshLiveEstimate(route,i,gpsFix);
       }
@@ -809,12 +804,27 @@
     const waitingToDepart=Boolean(route && !departureTracking.leftAt && !departureTracking.arrivedAt);
 
     const timeline=$('timeline');
+    const endRow=rows[rows.length-1];
+    const endTime=endRow?.querySelector?.('.event-times time');
+    if(endTime && timelineEvents.length){
+      const label=endRow.querySelector('.event-times small');
+      const destinationTime=arrived?departureTracking.arrivedAt:liveEta??destination.time;
+      const caption=arrived?'Arrived':tracking?(liveEta===null?'Planned':'Est.'):label.dataset.plan;
+      if(!label.dataset.plan)label.dataset.plan=label.textContent;
+      if(caption && label.textContent!==caption)label.textContent=caption;
+      const value=formatTime(destinationTime);
+      if(endTime.textContent!==value)endTime.textContent=value;
+    }
     const progressState=arrived?'complete':atStop?'parked':!tracking?'planned':!best?'waiting':fresh?'live':'stale';
     timeline.dataset.progressState=progressState;
     timeline.setAttribute('aria-label',progressState==='stale'?'Timeline, last known GPS progress':
       progressState==='waiting'?'Timeline, waiting for GPS':progressState==='live'?'Timeline, live GPS progress':'Timeline');
+    const firstVisible=arrived?Math.max(0,timelineEvents.length-2):tracking?Math.max(0,nextIndex-1):0;
+    const visible=timelineEvents.length-firstVisible;
+    const count=visible?visible+' locations':'';
+    if($('timeline-count').textContent!==count)$('timeline-count').textContent=count;
     rows.forEach((row,i)=>{
-      row.hidden=false;
+      row.hidden=i<firstVisible;
       row.classList.toggle('planned-next',planned && i===nextIndex);
       const isStay=i>0 && i<timelineEvents.length-1 && timelineEvents[i].time>timelineEvents[i].forecastTime;
       const stayCompleted=isStay && (arrived || (tracking && i!==stayIndex &&
@@ -971,9 +981,7 @@
     panel.hidden=!hasPlan;
     // Keep the native disclosure's tap target stable while the clock ticks.
     const title=arrived?'Journey timeline':underway?'Live timeline':late?'Original plan · overdue':'Planned timeline';
-    const count=timelineEvents.length?timelineEvents.length+' locations':'';
     if($('timeline-title').textContent!==title)$('timeline-title').textContent=title;
-    if($('timeline-count').textContent!==count)$('timeline-count').textContent=count;
     // Open on entry to a valid plan or live journey, never on an ordinary refresh.
     const nextMode=!hasPlan?null:underway?'live':'planned';
     if(nextMode && nextMode!==timelineMode)panel.open=true;
@@ -2013,10 +2021,48 @@
 
   let gpsRequestPending=false, gpsSession=0;
   const gpsOptions={enableHighAccuracy:true,maximumAge:0,timeout:12000};
+  // Only distinct GPS samples can advance a leg. Timers and redraws cannot.
+  let pendingLeg;
+  function recoverLeg(position){
+    const tracking=departureTracking,route=currentRoute(),from=tracking.liveLeg||0;
+    const prior=pendingLeg;
+    pendingLeg=undefined;
+    if(!route || !planValid() || !tracking.leftAt || tracking.arrivedAt || tracking.manualStop ||
+      tracking.manualRewind || tracking.signature!==route.signature || from>=state.stops.length ||
+      engine.gpsQuality(position)!=='good' || route.paths?.length!==route.coords.length-1)return;
+    const fix=position.coords;
+    const matches=route.paths.map(points=>roadProgress(points,fix));
+    if(matches.some(m=>!m || !Number.isFinite(m.distance)))return;
+    // Reject overlapping roads, including earlier legs of a return trip.
+    const i=matches.findIndex(m=>m.distance<=50);
+    if(i<=from)return;
+    const {along}=matches[i];
+    const stoppedAtEnd=metresBetween(fix,walkBackPoint(route.coords[i+1]))+fix.accuracy<=120 &&
+      (!Number.isFinite(fix.speed) || fix.speed<=3);
+    // Both adjacent roads meet at a planned stop. A stationary fix there belongs
+    // to the inbound leg until the usual parking checks confirm departure.
+    if(matches.some((m,j)=>j!==i && !(stoppedAtEnd && j===i+1) && m.distance<120))return;
+    const elapsed=position.timestamp-prior?.timestamp;
+    if(prior?.tracking!==tracking || prior.route!==route || prior.from!==from || prior.i!==i ||
+      elapsed>30000 || along<prior.along-30){
+      pendingLeg={tracking,route,from,i,along,timestamp:position.timestamp,stoppedAtEnd};
+      return;
+    }
+    const moving=along-prior.along>=Math.max(40,elapsed*.004);
+    if(elapsed<5000 || !(moving || (stoppedAtEnd && prior.stoppedAtEnd))){
+      pendingLeg=prior;
+      return;
+    }
+    tracking.liveLeg=i;
+    delete tracking.lastProgress;
+    pendingLeg=undefined;
+    liveEstimate=null;
+  }
   function receiveLocation(position){
     if(engine.gpsQuality(position)==='stale' || (gpsFix && position.timestamp<=gpsFix.timestamp))return;
     state.liveLocation=true;
     gpsFix=position;
+    recoverLeg(position);
     trackDeparture(position);
     const wasAtStop=Boolean(departureTracking.manualStop);
     detectStopDeparture(position);
@@ -2137,7 +2183,7 @@
     const tracking=departureTracking,route=currentRoute();
     if(!tracking.leftAt || !route)return;
     const history=(tracking.progressHistory||[]).filter(step=>step.signature===route.signature);
-    let previous=history.pop();
+    let previous=history.at(-1)?.liveLeg<(tracking.liveLeg||0)-1?null:history.pop();
     if(!previous){
       const leg=tracking.liveLeg||0;
       if(!tracking.manualStop && leg<=0)return;
