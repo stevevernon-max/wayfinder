@@ -306,6 +306,8 @@
   }
   function journeyIcon(kind){
     const shapes={
+      Forest:'<path d="M12 2 5 11h3l-5 7h18l-5-7h3zM12 18v4"/>',
+      Car:'<path d="M3 17V12L6 6H18L21 12V17ZM3 12H21M6 15H7M17 15H18M5 17V19M19 17V19"/>',
       Start:'<path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/>',
       End:'<path d="M5 22V3m0 1h14l-3 5 3 5H5"/>',
       Charging:'<path d="m13 2-9 12h7l-1 8 10-12h-7z"/>',
@@ -320,6 +322,7 @@
     return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+(shapes[kind]||shapes.Stop)+'</svg>';
   }
   function placeType(title,facility){
+    if(/\bforest\b/i.test(title) && !facility)return {label:"Forest"};
     if(facility==='charger' || /\b(charg(?:er|ing)|supercharger|bp pulse|tesla)\b/i.test(title))return {icon:'⚡',label:'Charging'};
     if(facility==='toilet' || /\b(toilets?|restrooms?)\b/i.test(title))return {icon:'🚻',label:'Toilets'};
     if(facility==='parking' || /\b(car parks?|parking|park and ride)\b/i.test(title))return {icon:'🅿️',label:'Parking'};
@@ -404,7 +407,7 @@
         /\b(car parks?|parking|park and ride|park & ride)\b/i.test(event.title)?'parking':'');
       const facilityLabel={charger:'Charging',toilet:'Toilets'}[facility];
       const type=placeType(event.title,facility);
-      const details=(event.note?'<small>'+esc(event.note)+'</small>':'')
+      const details=(event.note?'<small>'+esc(event.note)+' · Leave '+timeText(event.time)+'</small>':'')
         +(facilityLabel?'<span class="timeline-pill facility-pill">'+facilityLabel+'</span>':'')
         +(roadworks?delay:'')+(event.location>0?timingBadges(event):'');
       const endpoint=event.location===0?'S':event.location===names.length-1?'E':'';
@@ -416,7 +419,7 @@
         +(index===1?'<span class="wf-next-label">'+(next?'Next stop':'Destination')+'</span>':'')
         +'<div class="event-heading"><b'+(significantDelay?' class="roadworks-location"':'')+'>'+esc(event.title)+(roadworks?'':delay)+'</b>'+rain+'</div>'
         +(details?'<div class="event-details">'+details+'</div>':'')
-+(next?'<div class="leg-drive">'+duration(Math.round(driveMinutes))+' drive</div>':'')+'</div></div>';
++(next?'<div class="leg-drive">'+journeyIcon('Car')+duration(Math.round(driveMinutes))+' drive</div>':'')+'</div></div>';
     }).join('');
     drawProgress();
   }
@@ -634,6 +637,27 @@
     return parkedDepartureOptions(stop,walk,now)?.selected ?? null;
   }
   const formatTime=timestamp=>Number.isFinite(timestamp)?new Date(timestamp).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'—';
+  // The rail gives each leg equal space. Only show a position confirmed by the
+  // current route match, a stop, or a previously recorded GPS fix.
+  function updateRail(mode,best,nextIndex){
+    const rail=$('route-progress'),legs=timelineEvents.length-1;
+    rail.hidden=legs<1 || mode==='planned' || mode==='complete';
+    if(rail.hidden)return;
+    const pins=$('route-pins');
+    if(pins.dataset.legs!==String(legs) || pins.dataset.next!==String(nextIndex)){
+      pins.dataset.legs=String(legs);
+      pins.dataset.next=String(nextIndex);
+      pins.innerHTML=timelineEvents.map((_,i)=>i===nextIndex?'<i class="target"></i>':'<i></i>').join('');
+    }
+    const position=mode==='parked'?nextIndex:mode==='off-route'?null:best?best.i+best.progress:null;
+    const percent=Math.max(0,Math.min(100,100*position/legs));
+    rail.style.setProperty('--position',percent+'%');
+    rail.dataset.mode=mode;
+    $('route-car').hidden=position===null;
+    rail.setAttribute('role','img');
+    rail.setAttribute('aria-label',mode==='off-route'?'Off route':position===null?'Waiting for GPS':mode==='parked'?'Parked at stop '+nextIndex:
+      (mode==='live'?'Current':'Last known')+' position, leg '+(best.i+1)+' of '+legs+', '+Math.round(best.progress*100)+'%');
+  }
   function drawProgress(){
     const rows=$('timeline').querySelectorAll('.event');
     const now=Date.now();
@@ -816,6 +840,7 @@
       if(endTime.textContent!==value)endTime.textContent=value;
     }
     const progressState=arrived?'complete':atStop?'parked':!tracking?'planned':!best?'waiting':fresh?'live':'stale';
+    updateRail(progressState==='live' && best.distance>Math.max(120,gpsFix.coords.accuracy*2)?'off-route':progressState,best,nextIndex);
     timeline.dataset.progressState=progressState;
     timeline.setAttribute('aria-label',progressState==='stale'?'Timeline, last known GPS progress':
       progressState==='waiting'?'Timeline, waiting for GPS':progressState==='live'?'Timeline, live GPS progress':'Timeline');
@@ -1011,6 +1036,12 @@
     if(!$('gps-status').textContent)$('gps-status').textContent=gpsFix?'GPS ready':'Waiting for GPS';
     $('gps-status').dataset.signal=['good','fair'].includes(quality)?'ok':'issue';
     if(!underway && gpsFix && quality==='stale')$('gps-status').textContent='Waiting for fresh GPS';
+    const brief=$('gps-brief'),gps=$('gps-status').textContent;
+    brief.dataset.signal=$('gps-status').dataset.signal;
+    brief.textContent=gps.startsWith('Location access denied')?'GPS denied':gps.startsWith('Live location needs')?'GPS unavailable':quality==='poor'?'Weak GPS':
+      !gpsFix?'Waiting for GPS':quality==='stale'?'GPS stale':gps.startsWith('Off route')?'Off route':gps.startsWith('GPS ready')?'GPS ready':
+      gps.length<=28?gps:brief.dataset.signal==='ok'?'GPS details':'Waiting for GPS';
+    $('walk-summary').textContent=atStop?[$('walk-duration').textContent,$('return-by').textContent].filter(Boolean).join(' · '):'';
     $('leave-time').textContent=hasPlan?clock(leave.getHours()*60+leave.getMinutes()):'—:—';
     const countdown=$('countdown');
     countdown.hidden=!hasPlan || underway;
@@ -1042,6 +1073,11 @@
   $('replan-arrival').onclick=event=>$('arrive-open').onclick(event);
   // Only reveal the route on an explicit expansion, never on startup.
   const editor=$('route-editor');
+  $('edit-open').addEventListener('click',()=>{
+    editor.open=!editor.open;
+    if(editor.open)editor.scrollIntoView({block:'start',behavior:'instant'});
+  });
+  editor.addEventListener('toggle',()=>$('edit-open').setAttribute('aria-expanded',String(editor.open)));
   editor.querySelector('summary').addEventListener('click',()=>{
     if(editor.open)return;
     requestAnimationFrame(()=>{

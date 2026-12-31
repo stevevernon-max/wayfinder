@@ -698,3 +698,49 @@ test('reopening at a later stop recognises the shared endpoint and confirms park
   assert.equal(api.tracking.manualStop.index,2);
   assert.deepEqual(visible(),['B','C','Quarry','Shore']);
 });
+
+test('adaptive tracker: no guessed position, fresh and stale fixes, then off route',()=>{
+  const now=Date.now(),{api,$}=setup(liveFixture(now),now);
+  let position;
+  const rail=$('route-progress');
+  rail.style.setProperty=(key,value)=>{if(key==='--position')position=parseFloat(value)};
+  api.render();
+  assert.equal(rail.dataset.mode,'waiting');
+  assert.equal($('route-car').hidden,true);
+  const fix={timestamp:now,coords:{latitude:56.1,longitude:-5,accuracy:5,speed:10}};
+  api.receiveLocation(fix);
+  assert.equal(rail.dataset.mode,'live');
+  assert.equal($('route-car').hidden,false);
+  assert.ok(Math.abs(position-25)<.1);
+  fix.timestamp-=40000;
+  api.tick();
+  assert.equal(rail.dataset.mode,'stale');
+  assert.equal($('gps-brief').textContent,'GPS stale');
+  assert.ok(Math.abs(position-25)<.1);
+  api.receiveLocation({timestamp:now,coords:{latitude:56.1,longitude:-5.5,accuracy:5,speed:9}});
+  assert.equal(rail.dataset.mode,'off-route');
+  assert.equal($('route-car').hidden,true);
+});
+test('adaptive tracker: parked at waypoint with countdown, no driving estimate',()=>{
+  const now=Date.now(),signature=JSON.stringify(['A','B','C']);
+  const {api,$}=setup(liveFixture(now,{manualStop:{signature,index:0,arrivedAt:now-600000,parkedAt:{latitude:56.2,longitude:-5}}}),now);
+  api.render();
+  assert.equal($('route-progress').dataset.mode,'parked');
+  assert.equal($('route-pins').dataset.next,'1');
+  assert.equal($('next-stop-metrics').hidden,true);
+  assert.ok($('stop-remaining').textContent);
+  assert.ok($('parked-leave-by').textContent);
+});
+test('Option 5: 1 Jan itinerary retains the planned times and both stays',()=>{
+  const now=new Date(2026,11,31,23,37).getTime();
+  const names=['Current Location','Faskally Forest','Morrisons Fort William','Home'];
+  const {api,$}=setup({start:names[0],destination:names[3],homeAddress:'Example address',arrive:'17:00',destinationDrive:49,
+    stops:[{name:names[1],drive:69,stay:60},{name:names[2],drive:103,stay:40}]},now);
+  api.setRoute({signature:JSON.stringify(api.routeNames()),coords:names.map((_,i)=>'56.'+i+',-5'),checkedAt:now,forecastReliable:true,delays:[0,0,0],reasons:['','','']});
+  api.render();
+  assert.equal($('route-progress').hidden,true);
+  assert.equal($('start-journey').hidden,false);
+  assert.equal($('leave-time').textContent,'11:39');
+  assert.equal($('trip-total').textContent,'5h 21m');
+  assert.match($('timeline').innerHTML,/12:48.*Faskally Forest.*Leave 13:48.*15:31.*Morrisons Fort William.*Leave 16:11.*17:00.*Home/);
+});

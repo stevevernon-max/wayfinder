@@ -785,3 +785,126 @@ dialog .dialog-head button{min-width:44px}
 #route-editor>summary{scroll-margin-top:calc(env(safe-area-inset-top) + 10px)}
 #route-editor input#start{scroll-margin-bottom:16px}
 #route-editor .stop-place textarea{height:auto;min-height:44px;line-height:1.25;font-size:max(16px,1rem)}
+
+/* v110 — use the space between the adaptive header and the journey controls.
+   Expanded forms keep normal page scrolling. Only extra stops scroll in the dashboard. */
+.shell{gap:7px;padding-block:calc(env(safe-area-inset-top) + 6px) calc(env(safe-area-inset-bottom) + 5px)}
+.shell>*{flex:none}
+.shell:not(:has(#route-editor[open],#saved-trips-panel[open])):has(#journey-panel[open]:not([hidden])){
+  height:100dvh
+}
+.itinerary:has(#journey-panel[hidden]){display:none}
+.shell:not(:has(#route-editor[open],#saved-trips-panel[open])) .itinerary:has(details[open]){
+  flex:1 1 0;min-height:125px;container-type:size;overflow-y:auto;border-radius:19px;background:var(--card)
+}
+#journey-status[data-dashboard-tone="green"]{background:linear-gradient(125deg,#17403b,#11272a);border:0}
+#journey-status[data-phase="planned"]{padding:15px 17px;border-radius:21px}
+#planned-status{grid-template-columns:minmax(0,1fr);gap:12px}
+#trip-title{font-size:16px}
+#journey-status #countdown,#journey-status #countdown.long-status{font-size:clamp(24px,8.3vw,34px)}
+#planned-schedule{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding-top:10px}
+#planned-schedule>svg{display:none}
+#planned-schedule>span{display:grid;gap:2px;color:var(--muted);font-size:13px;font-weight:500;white-space:normal}
+#planned-schedule .wf-duration{grid-area:1/2;margin:0;text-align:center}
+#planned-schedule>span:nth-of-type(2){text-align:right}
+#journey-status #planned-schedule :is(#leave-time,strong){color:var(--ink);font-family:inherit;font-weight:700;font-size:clamp(19px,6vw,25px);line-height:1.2}
+#journey-status #planned-schedule #trip-arrive{color:var(--green)}
+#journey-status #planned-schedule #trip-total{font-size:clamp(16px,5vw,21px)}
+#start-journey{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:49px;border-radius:16px;font-size:17px}
+#start-journey svg{fill:currentColor;width:19px}
+.wf-bottom-actions{grid-template-columns:repeat(3,1fr)}
+.wf-bottom-actions button{display:grid;justify-items:center;align-content:center;gap:4px;background:none;border:0;min-height:54px;font-size:13px;padding:2px;color:var(--blue)}
+#route-editor:not([open]){display:none}
+#clear-plan{color:var(--red);min-height:44px}
+#journey-panel{border:0;padding-inline:11px;border-radius:19px}
+#journey-panel summary{font-size:17px;min-height:46px;padding-left:5px;position:sticky;top:0;background:var(--card);z-index:4}
+#timeline-count{display:none}
+#journey-panel #timeline{padding:3px 0 0;border:0}
+#timeline .event,#timeline .event.planned-next{margin:0;padding:6px 5px 0;grid-template-columns:51px 30px minmax(0,1fr);gap:7px;border-radius:13px}
+#timeline .event:not(:last-child){min-height:68px}
+#timeline .event:last-child{min-height:42px}
+#timeline .event.planned-next :is(.track,.event-times){margin:0}
+#timeline .event .event-heading b{font-size:clamp(14px,4vw,16px);line-height:1.22;overflow-wrap:anywhere}
+#timeline .event .event-heading{padding-top:4px}
+#timeline .event time{font-size:16px;padding-top:4px}
+#timeline .event .event-times small,#timeline .event .stop-end-time{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+#timeline .event .wf-next-label{position:absolute;left:4px;top:33px;font-size:11px}
+#timeline .event .facility-marker{width:30px;height:30px;border-radius:50%;background:#24354a}
+#timeline :is(.planned-next,.stop-active) .facility-marker{color:#102329;background:var(--green)}
+#timeline :is(.planned-next,.stop-active) .event-heading b{color:var(--green)}
+#timeline .timeline-segments{top:28px;bottom:-7px;left:13.5px;width:3px}
+#timeline .timeline-segments i{width:3px}
+#timeline .event-details small,#timeline .leg-drive{font-size:13px}
+#timeline .leg-drive{display:flex;gap:6px;align-items:center;margin:6px 0}
+#timeline .leg-drive svg{width:17px;height:17px}
+@container (min-height:350px){
+  #timeline .event:not(:last-child){min-height:clamp(74px,calc((100cqh - 104px)/3),114px)}
+  #timeline .event .leg-drive{margin-top:clamp(6px,calc(13cqh - 39px),20px)}
+}
+.wf-data-status{display:block;padding:0;border:0;background:none}
+.wf-data-status summary{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;list-style:none;cursor:pointer}
+.wf-data-status summary::-webkit-details-marker{display:none}
+#gps-brief:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:#ffd17d}
+#gps-brief[data-signal="ok"]:before{background:var(--green)}
+#traffic-freshness{border-left:1px solid var(--line);padding-left:7px}
+.wf-data-line{padding:6px}
+#route-progress{position:relative;margin:9px 13px;height:4px;border-radius:5px;background:linear-gradient(to right,var(--blue) var(--position),#506073 var(--position))}
+#route-pins{display:flex;align-items:center;justify-content:space-between;height:100%;margin-inline:-4px}
+#route-pins i{width:9px;height:9px;border-radius:50%;background:var(--muted)}
+#route-car{position:absolute;left:var(--position);top:50%;transform:translate(-50%,-50%);width:27px;height:27px;border-radius:50%;display:grid;place-items:center;background:var(--blue);color:#102329}
+#route-car svg{width:19px}
+#route-progress[data-mode="parked"] #route-car{background:var(--green)}
+#route-progress:is([data-mode="stale"],[data-mode="off-route"]){--blue:var(--muted)}
+@media(prefers-reduced-motion:no-preference){#route-car{transition:left .45s ease}}
+#journey-status:not([data-phase="planned"]){padding:9px 13px}
+#journey-status #live-journey:not([hidden]){gap:5px}
+#next-stop-card{padding:9px 13px;gap:7px;border:0;border-radius:18px;background:linear-gradient(125deg,#17403b,#11272a)}
+#next-stop-label{color:var(--green)}
+#live-stop{font-size:21px}
+.wf-next-metrics{padding-top:4px}
+.wf-next-metrics strong{font-size:18px}
+.wf-stop-actions{flex-wrap:nowrap;order:3}
+.wf-stop-actions #advance-stop{width:auto;flex:1.2}
+#parked-info:not([hidden]){grid-template-columns:1fr auto;align-items:center;padding-top:4px;gap:2px}
+#parked-info .trip-schedule{display:grid;text-align:right;margin:0}
+#parked-leave-by{font-size:19px;color:var(--ink)}
+#stop-remaining{font-size:24px}
+#walk-details,#car-warning{grid-column:1/-1}
+#walk-details summary{min-height:44px;line-height:1.4;padding-block:10px;color:var(--blue)}
+#walk-summary{color:var(--ink)}
+@container (max-height:349.99px){
+  #journey-panel summary{min-height:44px;padding-block:5px}
+  #timeline .event:not(:last-child){min-height:50px}
+  #timeline .event .leg-drive{margin:2px 0;font-size:12px}
+  #timeline .event .event-heading{padding-top:2px}
+  #timeline .event .event-details{margin:0}
+  #timeline .event .event-heading b{font-size:14px}
+  #timeline .event .event-details small{font-size:12px}
+  #timeline .event:last-child{min-height:37px}
+}
+@media(max-height:760px),(max-width:360px){
+  .shell{gap:4px}
+  #journey-status[data-phase="planned"]{padding:9px 12px}
+  #planned-status{gap:6px}
+  #planned-schedule{padding-top:6px}
+  #journey-status #countdown.long-status{font-size:24px}
+  #start-journey,.wf-bottom-actions button{min-height:44px}
+  #journey-panel{padding-inline:6px}
+  #timeline .event,#timeline .event.planned-next{grid-template-columns:49px 30px minmax(0,1fr);gap:4px}
+}
+#route-pins .target{background:var(--green);box-shadow:0 0 0 3px #91e0c632}
+#journey-status #live-eta{font-size:clamp(25px,7.5vw,34px)}
+#journey-panel #timeline .event .event-times time small{margin:0}
+#timeline .event.stop-completed .event-heading b{color:var(--muted)}
+#timeline .event .track{align-self:stretch}
+#timeline .event .timeline-segments i[data-has-stay="true"]::before{display:none}
+#timeline .event:first-child .timeline-segments i:not(.current){background-color:var(--blue)}
+#timeline[data-progress-state="planned"] .event:first-child .timeline-segments i{background:var(--blue)}
+#timeline .event .event-heading .roadworks-location{color:#ffbb7e}
+@media(max-height:760px){
+  .shell:has(#live-journey:not([hidden])) #journey-status{padding:6px 10px}
+  #next-stop-card{padding:6px 10px;gap:4px}
+  #journey-status #live-eta{font-size:23px}
+  #live-stop{font-size:18px}
+  .wf-next-metrics strong{font-size:16px}
+}

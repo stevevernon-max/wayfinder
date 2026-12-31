@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-title" content="Wayfinder">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" sizes="180x180" href="./road-mark-180.png">
-  <link rel="stylesheet" href="styles.css?v=109">
+  <link rel="stylesheet" href="styles.css?v=110">
   <title>Wayfinder · Journey planner</title>
 </head>
 <body>
@@ -31,12 +31,11 @@
           <strong id="countdown" role="timer" hidden></strong>
           <span id="trip-badge" hidden>Estimate · refresh</span>
         </div>
-        <button type="button" class="text-btn" id="start-journey" hidden>Start journey</button>
         <div id="planned-schedule" hidden>
           <span>Leave <strong id="leave-time">—:—</strong></span>
           <svg aria-hidden="true" width="18" height="14" viewBox="0 0 18 14" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"><path d="M1 7h16m-5-5 5 5-5 5"/></svg>
           <span>Arrive by <strong id="trip-arrive">—</strong></span>
-          <span class="wf-duration"><span class="wf-sr-only">Total journey </span><strong id="trip-total">—</strong></span>
+          <span class="wf-duration"><span>Total</span><strong id="trip-total">—</strong></span>
         </div>
         <div id="revised-arrival" hidden>
           <div><span id="revised-arrival-label">If leaving now</span> <strong id="revised-arrival-time">—</strong><small>Estimated · current plan</small></div>
@@ -62,29 +61,31 @@
     </section>
     <section id="next-stop-card" class="wf-next-card card" aria-label="Next stop" hidden>
       <div class="wf-next-head"><div><span id="next-stop-label">Next stop</span><strong id="live-stop">Waiting for live progress</strong></div><span class="trip-badge" id="parked-badge" hidden>Parked</span></div>
+      <div id="route-progress" hidden><div id="route-pins"></div><span id="route-car"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 17V12L6 6H18L21 12V17ZM3 12H21M6 15H7M17 15H18M5 17V19M19 17V19"/></svg></span></div>
       <div class="wf-next-metrics" id="next-stop-metrics">
         <div><span id="next-arrive-label">Arrive</span><strong id="next-arrive">—</strong></div>
         <div id="next-stay-cell"><span>Planned stay</span><strong id="next-stay">—</strong></div>
         <div id="next-depart-cell"><span id="next-depart-label">Plan depart</span><strong id="next-depart">—</strong></div>
       </div>
       <div class="wf-stop-actions"><button type="button" class="text-btn" id="advance-stop" hidden>Mark at stop</button><button type="button" class="text-btn" id="previous-stop" hidden>Previous stop</button><button type="button" class="text-btn" id="departure-action" hidden>Still at start</button></div>
-      <div id="parked-info" class="parked-info" hidden><div class="departure-timer"><small id="departure-timer-label">TIME UNTIL DEPARTURE</small><strong id="stop-remaining" role="timer">—</strong></div><div class="trip-schedule">You planned to leave by <strong id="parked-leave-by">—</strong></div>
-        <div class="parked-stats"><div><small>Car</small><strong id="car-distance">—</strong><span id="car-distance-detail"></span></div><div><small>Walk back</small><strong id="walk-duration">—</strong><span id="return-by"></span><small id="walk-pace-note"></small></div></div>
+      <div id="parked-info" class="parked-info" hidden><div class="departure-timer"><small id="departure-timer-label">TIME UNTIL DEPARTURE</small><strong id="stop-remaining" role="timer">—</strong></div><div class="trip-schedule">Leave by <strong id="parked-leave-by">—</strong></div>
+        <details id="walk-details"><summary>Return to car <span id="walk-summary"></span></summary><div class="parked-stats"><div><small>Car</small><strong id="car-distance">—</strong><span id="car-distance-detail"></span></div><div><small>Walk back</small><strong id="walk-duration">—</strong><span id="return-by"></span><small id="walk-pace-note"></small></div></div>
         <div id="parked-return" hidden><progress id="parked-return-progress" max="100" value="0" aria-label="Return to parked car progress"></progress><small id="parked-return-detail"></small></div>
         <div id="predicted-departure" hidden>
           <div class="departure-option"><span>Return now</span><strong id="predicted-departure-time"></strong><small id="return-now-margin"></small></div>
           <div class="departure-option"><span>Full planned stay</span><strong id="planned-stay-departure"></strong><small id="planned-stay-margin"></small></div>
           <small id="predicted-departure-note"></small>
         </div>
-        <strong id="car-warning" role="status" hidden></strong></div>
+        </details><strong id="car-warning" role="status" hidden></strong></div>
     </section>
-    <details id="journey-panel" class="wf-timeline-panel card" hidden>
+    <div class="itinerary"><details id="journey-panel" class="wf-timeline-panel card" hidden>
       <summary><span id="timeline-title">Planned timeline</span><small id="timeline-count"></small></summary>
       <section class="timeline" id="timeline" aria-label="Timeline"></section>
+    </details></div>
+    <details class="wf-data-status"><summary><span id="gps-brief"></span><span id="traffic-freshness">Traffic not checked</span></summary>
+      <div class="wf-data-line"><span id="gps-status" role="status"></span><span id="gps-reading"></span></div>
     </details>
-    <section class="wf-data-status" aria-label="Data status">
-      <div class="wf-data-line"><span id="gps-status" role="status"></span><span id="gps-reading"></span></div><div id="traffic-freshness">Traffic not checked</div>
-    </section>
+    <button type="button" class="text-btn" id="start-journey" hidden><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 11L21 3L13 21L11 13Z"/></svg>Start journey</button>
     <section class="section-head route-heading"><h2>Route</h2><small><span id="total-time">—</span> total · <span id="drive-time">—</span> drive · <span id="stay-time">—</span> stay</small></section>
     <details class="card route-card" id="route-editor">
       <summary>Edit route</summary>
@@ -94,13 +95,14 @@
         <div class="place-row endpoint-row"><label for="destination">End</label><div class="place-box"><a class="map-link" data-map="destination" aria-label="Open End in Apple Maps"></a><input id="destination" placeholder="Where to?" autocomplete="off"><button type="button" id="destination-clear" aria-label="Clear End" hidden>×</button><input id="destination-drive" class="stop-time" type="hidden" min="0" inputmode="numeric" placeholder="min" aria-label="Drive minutes to End"><button id="arrive-open" aria-haspopup="dialog"></button></div></div>
       <div class="actions"><button class="text-btn" id="add-stop" aria-label="Add stop">+ Stop</button><button class="text-btn" id="stop-on-route" aria-label="Add stop on route" aria-haspopup="dialog">+ On route</button><button class="text-btn" id="ev-lookup" aria-label="EV chargers">EV chargers</button><button class="text-btn" id="toilet-lookup" aria-label="Public toilets">Toilets</button></div>
       <div class="route-actions-top"><button class="text-btn" id="calculate">Update travel times</button></div><p class="status" id="status" aria-live="polite">Enter drive times or connect TomTom in Settings for place suggestions and traffic.</p>
+      <button type="button" class="text-btn" id="clear-plan">Clear plan</button>
     </details>
     <div class="wf-bottom-actions" role="group" aria-label="Trip tools">
-      <button type="button" class="text-btn" id="saved-open" aria-controls="saved-trips-panel" aria-expanded="false">Saved</button>
-      <button type="button" class="text-btn" id="settings-open" aria-haspopup="dialog" aria-controls="settings">Settings</button>
+      <button type="button" class="text-btn" id="edit-open" aria-controls="route-editor" aria-expanded="false"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 20L5 15L17 3L21 7L9 19ZM14 6L18 10"/></svg>Edit route</button>
+      <button type="button" class="text-btn" id="saved-open" aria-controls="saved-trips-panel" aria-expanded="false"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3H18V21L12 17L6 21Z"/></svg>Saved</button>
+      <button type="button" class="text-btn" id="settings-open" aria-haspopup="dialog" aria-controls="settings"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7H9M15 7H21M3 17H13M19 17H21M15 7a3 3 0 1 1 -6 0a3 3 0 1 1 6 0M19 17a3 3 0 1 1 -6 0a3 3 0 1 1 6 0"/></svg>Settings</button>
     </div>
     <details class="card saved" id="saved-trips-panel"><summary>Saved trips</summary><div class="save-row"><input id="trip-name" placeholder="Name this trip" aria-label="Trip name"><button class="primary" id="save-trip">Save</button></div><div id="saved"></div><div><button type="button" class="text-btn" id="import-trips">Import trips</button> <button type="button" class="text-btn" id="export-trips">Export trips</button><input type="file" id="trip-file" accept=".json,application/json" hidden><p class="status" role="status" id="trip-transfer-status"></p></div></details>
-    <footer>Plans and settings are stored on this device. <span id="build-version">v109</span> · <button class="text-btn" id="clear-plan">Clear plan</button></footer>
   </main>
   <dialog id="snow-dialog" aria-labelledby="snow-title">
     <div class="settings-form">
@@ -138,6 +140,7 @@
     </form>
   </dialog>
   <dialog id="settings"><form method="dialog" class="settings-form"><div class="dialog-head"><div><span class="eyebrow">PREFERENCES</span><h2>Plan your way</h2></div><button class="icon-btn" value="cancel" aria-label="Close">×</button></div>
+    <p class="small-note">Plans and settings are stored on this device. <span id="build-version">v110</span></p>
     <label class="location-setting"><input type="checkbox" id="keep-location"> Keep live location on when reopening Wayfinder</label>
     <label class="field">Home address<input id="home-address" autocomplete="off" placeholder="Enter your home address"></label>
     <p class="small-note">Home is saved on this device. It is used for routing when you choose Home.</p>
@@ -147,10 +150,10 @@
     <div class="dialog-actions"><button class="secondary" value="cancel">Cancel</button><button class="primary" id="settings-save" value="save">Save settings</button></div>
   </form></dialog>
   <script src="tomtom-config.js?v=35" defer></script>
-  <script src="journey-engine.js?v=109" defer></script>
-  <script src="snow-worker/gate-positions.js?v=109" defer></script>
-  <script src="snow-gates.js?v=109" defer></script>
-  <script src="app.js?v=109" defer></script>
+  <script src="journey-engine.js?v=110" defer></script>
+  <script src="snow-worker/gate-positions.js?v=110" defer></script>
+  <script src="snow-gates.js?v=110" defer></script>
+  <script src="app.js?v=110" defer></script>
 </body>
 </html>
 
