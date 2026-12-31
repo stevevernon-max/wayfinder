@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const engine=require('../journey-engine.js');
 const source=fs.readFileSync(require.resolve('../app.js'),'utf8');
-function setup(saved={},now){
+function setup(saved={},now,snowFetch){
   const elements=new Map();
   function element(){
     return {children:[],open:false,value:'',textContent:'',innerHTML:'',dataset:{},style:{setProperty(){}},hidden:false,disabled:false,
@@ -19,11 +19,71 @@ function setup(saved={},now){
   const window={WayfinderEngine:engine,addEventListener(){}};
   const context={window,document,navigator,localStorage,setInterval(){},clearTimeout(){},setTimeout(){},console,URL,URLSearchParams,AbortController,AbortSignal,Response,Date,fetch:async()=>{throw Error('Network disabled by test')}};
   if(now!==undefined)context.Date=class extends Date{static now(){return now}};
+  if(snowFetch){
+    context.fetch=snowFetch;
+    context.globalThis=window;
+    $('snow-notice').hidden=true;
+    for(const path of ['../snow-worker/gate-positions.js','../snow-gates.js']){
+      vm.runInNewContext(fs.readFileSync(require.resolve(path),'utf8'),context);
+    }
+  }
   const hook='  setInterval(tick,1000);';
   const injected=source.replace(hook,`  window.testAPI={state,render,tick,trackDeparture,detectStopArrival,routeConfidence,departure,planValid, get tracking(){return departureTracking;}, get events(){return timelineEvents;}, refreshRouteOnOpen, setRoute(value){routeData=value;}, routeNames, currentRoute,calcRoute, refreshJourneyTraffic, receiveLocation, searchRouteStops};\n  return;\n`+hook);
   vm.runInNewContext(injected,context);
   return {api:window.testAPI,$,context};
 }
+test('snow gates: use the actual legs, recheck a changed path and discard a mismatched plan',async()=>{
+  const now=Date.now(),names=['A','B','C'];
+  const point=(latitude,longitude)=>({latitude,longitude});
+  const gates=require('../snow-worker/gate-positions.js');
+  const alerts=[37,38].map(id=>({...point(...gates[id]),road:'A93',name:'Gate '+id,status:'Closed'}));
+  const [lat,lon]=gates[37];
+  const west=[point(lat,lon-.03),point(lat,lon-.01)];
+  const east=[point(lat,lon+.01),point(lat,lon+.03)];
+  const across=[point(lat,lon-.01),point(lat,lon+.01)];
+  const route=paths=>({signature:JSON.stringify(names),coords:['56,-5','56.1,-5','56.2,-5'],paths,delays:[0,0],reasons:["",""],checkedAt:now});
+  let calls=0;
+  const {api,$,context}=setup({start:'A',destination:'C',stops:[{name:'B',stay:5,drive:30}],destinationDrive:20,
+    cachedRoute:route([west,east])},now,async()=>{
+      calls++;
+      return Response.json({checkedAt:now,complete:true,alerts});
+    });
+  api.render();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal($('snow-notice').hidden,true,'no straight line across a gap between legs');
+  assert.equal($('snow-label').textContent,'');
+  for(const path of [undefined,[],[null,null],[point(lat,lon)],across.map(p=>({...p,latitude:lat+.002}))]){
+    api.setRoute(route([west,path]));
+    api.tick();
+    assert.equal($('snow-notice').hidden,true,'missing geometry or parallel road');
+  }
+  api.setRoute(route([west,across]));
+  api.tick();
+  assert.equal($('snow-notice').hidden,false);
+  assert.equal($('snow-label').textContent,'A93 Gate 37 · Snow gate closed');
+  api.setRoute(route([across,across.slice().reverse()]));
+  api.tick();
+  assert.equal($('snow-label').textContent,'A93 Gate 37 · Snow gate closed','gate counted once on a return trip');
+  api.state.destination='D';
+  api.render();
+  assert.equal($('snow-notice').hidden,true);
+  assert.equal($('snow-label').textContent,'');
+  assert.equal(calls,1);
+  assert.equal(Object.keys(context.window.WayfinderGatePositions).length,19);
+});
+test('snow gates: offline on opening a saved plan only warns for a gate on the route',()=>{
+  const now=Date.now(),[lat,lon]=require('../snow-worker/gate-positions.js')[43];
+  const route=latitude=>({signature:JSON.stringify(['A','B']),coords:['56,-5','57,-5'],delays:[0],reasons:[""],checkedAt:now,
+    paths:[[{latitude,longitude:lon-.01},{latitude,longitude:lon+.01}]]});
+  const {api,$,context}=setup({start:'A',destination:'B',destinationDrive:20,cachedRoute:route(lat)},now,async()=>assert.fail());
+  context.navigator.onLine=false;
+  api.render();
+  assert.equal($('snow-label').textContent,'Snow gates · Offline');
+  api.setRoute(route(lat+.01));
+  api.tick();
+  assert.equal($('snow-notice').hidden,true);
+  assert.equal($('snow-label').textContent,'');
+});
 test('actual app: empty stop never displays countdown, schedule or timeline',()=>{
   const {api,$}=setup();
   api.render();

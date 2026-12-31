@@ -18,7 +18,7 @@ window.WayfinderSnowGates=(()=>{
     const gates=closures.length?closures:alerts;
     if(!gates.length)return 'Snow gates · Check status';
     const roads=[...new Set(gates.map(gate=>gate.road))].join(' + ');
-    const prefix=roads.length<=11?roads:'Scotland';
+    const prefix=roads.length<=11?roads:'Your route';
     if(gates.length===1){
       const place=gates[0].name;
       const location=prefix.length+place.length<=17?prefix+' '+place:prefix;
@@ -26,17 +26,30 @@ window.WayfinderSnowGates=(()=>{
     }
     return prefix+' · '+gates.length+(closures.length?' snow gates closed':' snow gate alerts');
   }
-  function start(nearRoute,showPanel=panel=>panel.showModal()){
+  function start(showPanel=panel=>panel.showModal()){
     const $=id=>document.getElementById(id);
     const notice=$('snow-notice'), dialog=$('snow-dialog');
     let snapshot, pending=false, attempted=0, problem='';
+    let onRoute, knownGate;
     const retry=$('snow-retry');
-    function render(){
+    function render(routeChanged=false){
       const fresh=usable(snapshot,Date.now());
-      const alerts=fresh?snapshot.alerts:[];
+      const matches=onRoute && snapshot?snapshot.alerts.filter(onRoute):[];
+      const alerts=fresh?matches:[];
       const clear=fresh && snapshot.complete && !alerts.length && !problem;
-      notice.hidden=clear;
-      if(!clear){
+      // A failed or partial national check matters only if this route crosses a gate.
+      // Use the shared map when the service cannot supply a current alert list.
+      const uncertain=Boolean(onRoute && !clear && !alerts.length && (problem || snapshot));
+      if(uncertain && knownGate===undefined){
+        knownGate=Object.values(window.WayfinderGatePositions||{}).some(
+          ([latitude,longitude])=>onRoute({latitude,longitude}));
+      }
+      notice.hidden=!alerts.length && !(uncertain && (matches.length || knownGate));
+      if(notice.hidden){
+        $('snow-label').textContent='';
+        $('snow-list').replaceChildren();
+        if(routeChanged && dialog.open)dialog.close();
+      }else{
         notice.dataset.tone=alerts.some(closed)?'closed':'warning';
         const summary=!alerts.length && problem?'Snow gates · '+problem:label(alerts);
         if($('snow-label').textContent!==summary)$('snow-label').textContent=summary;
@@ -54,23 +67,22 @@ window.WayfinderSnowGates=(()=>{
       const caution=pending?'Checking Traffic Scotland…':message||
         (!fresh?'Please check Traffic Scotland before travelling.':
         !snapshot.complete?'Some gates could not be checked.':
-        clear?'All listed gates reported open.':'Conditions can change.');
+        clear?'No current snow gate alerts on your route.':'Conditions can change.');
       $('snow-checked').textContent=(fresh?'Traffic Scotland · Checked '+checked+' UK time. ':checked?'Last successful check '+checked+' UK time · expired. ':'')+caution;
       retry.hidden=clear || (!problem && fresh && snapshot.complete);
       retry.disabled=pending || navigator.onLine===false;
-      const rows=alerts.map(gate=>({gate,near:!!nearRoute(gate)}))
-        .sort((a,b)=>Number(b.near)-Number(a.near)||Number(closed(b.gate))-Number(closed(a.gate)));
-      $('snow-list').replaceChildren(...rows.map(({gate,near})=>{
+      const rows=alerts.sort((a,b)=>Number(closed(b))-Number(closed(a)));
+      $('snow-list').replaceChildren(...rows.map(gate=>{
         const row=document.createElement('li'), status=document.createElement('strong');
         row.dataset.tone=closed(gate)?'closed':'warning';
         row.textContent=gate.road+' · '+gate.name;
-        status.textContent=gate.status+(near?' · Near your route':'');
+        status.textContent=gate.status;
         row.append(status);
         return row;
       }));
     }
     async function refresh(force=false){
-      if(document.hidden || pending)return;
+      if(!onRoute || document.hidden || pending)return;
       const now=Date.now();
       if(navigator.onLine===false){
         problem='Offline';
@@ -99,6 +111,7 @@ window.WayfinderSnowGates=(()=>{
     }
     retry.onclick=()=>{attempted=0;void refresh();};
     $('snow-open').onclick=()=>{
+      if(notice.hidden)return;
       showPanel(dialog,$('snow-open'));
       render();
       if(problem)attempted=0;
@@ -109,7 +122,13 @@ window.WayfinderSnowGates=(()=>{
     window.addEventListener('online',()=>{attempted=0;void refresh();});
     window.addEventListener('offline',()=>{problem='Offline';render();});
     setInterval(refresh,minute);
-    void refresh();
+    // Refilter the shared snapshot immediately, even during a request or cooldown.
+    return matchesRoute=>{
+      onRoute=matchesRoute;
+      knownGate=undefined;
+      render(true);
+      void refresh();
+    };
   }
   return {start};
 })();

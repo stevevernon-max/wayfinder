@@ -899,6 +899,7 @@
     $('planned-status').hidden=underway;
     $('live-journey').hidden=!underway;
     const route=planValid()?currentRoute():null;
+    syncSnowRoute(arrived?null:route?.paths);
     const atStop=route && departureTracking.manualStop?.signature===route.signature;
     $('advance-stop').hidden=!underway || Boolean(arrived) || !route || (!atStop && (departureTracking.liveLeg||0)>=state.stops.length);
     $('advance-stop').textContent=atStop?'Leave stop':'Mark at stop';
@@ -2179,10 +2180,18 @@
     persist();
     tick();
   };
-  // Match only on the device. The public gate snapshot never receives a trip or location.
-  window.WayfinderSnowGates?.start(gate=>currentRoute()?.paths?.some(
-    leg=>roadProgress(leg,gate)?.distance<=1000
-  ),showPlanDialog);
+  // A recalculation can change the roads even when the stop names stay the same.
+  const setSnowRoute=window.WayfinderSnowGates?.start(showPlanDialog);
+  let snowPaths;
+  function syncSnowRoute(paths){
+    if(!setSnowRoute || paths===snowPaths)return;
+    snowPaths=paths;
+    const legs=Array.isArray(paths)?paths.filter(points=>Array.isArray(points) && points.length>=2 &&
+      points.every(point=>Number.isFinite(point?.latitude) && Number.isFinite(point?.longitude))):[];
+    // Match each routed road separately, allowing for small map-pin offsets.
+    // Never join stops with straight lines when road geometry is missing.
+    setSnowRoute(legs.length?gate=>legs.some(leg=>roadProgress(leg,gate)?.distance<=60):null);
+  }
   setInterval(tick,1000);
   setInterval(refreshJourneyTraffic,15000);
   document.addEventListener('visibilitychange',refreshRouteOnOpen);

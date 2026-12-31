@@ -8,15 +8,15 @@ const glencoe={road:'A82',name:'Glencoe',status:'Closed',latitude:56.68,longitud
 const a9={road:'A9',name:'Dalwhinnie',status:'Closed',latitude:56.91,longitude:-4.24};
 const data=(...alerts)=>({checkedAt:now,complete:true,alerts});
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
-async function setup(initial,hidden=false){
+async function setup(initial,hidden=false,match=()=>true){
   const elements={},events={},requests=[];
   let result=initial,time=now,check;
   const el=()=>({dataset:{},hidden:true,open:false,children:[],textContent:'',
-    append(child){this.children.push(child)},replaceChildren(...children){this.children=children},showModal(){this.open=true}});
+    append(child){this.children.push(child)},replaceChildren(...children){this.children=children},showModal(){this.open=true},close(){this.open=false}});
   const $=id=>elements[id]??=el();
   const addEventListener=(name,handler)=>events[name]=handler;
   const document={getElementById:$,createElement:el,addEventListener,hidden};
-  const window={addEventListener},navigator={onLine:true};
+  const window={addEventListener,WayfinderGatePositions:require('../snow-worker/gate-positions.js')},navigator={onLine:true};
   class Clock extends Date{ static now(){return time} }
   vm.runInNewContext(source,{window,document,navigator,Date:Clock,AbortSignal,setInterval(cb){check=cb},
     fetch:async(url,options)=>{
@@ -24,9 +24,10 @@ async function setup(initial,hidden=false){
       if(result===null)throw Error('Offline');
       return Response.json(result);
     }});
-  window.WayfinderSnowGates.start(g=>g.road==='A9');
+  const setRoute=window.WayfinderSnowGates.start();
+  setRoute(match);
   await settle();
-  return {$,document,navigator,events,requests,check,notice:$('snow-notice'),label:$('snow-label'),
+  return {$,document,navigator,events,requests,check,setRoute,notice:$('snow-notice'),label:$('snow-label'),
     change(value,minutes){result=value;time+=minutes*60000;}};
 }
 
@@ -58,20 +59,78 @@ test('all reported open: no banner, one anonymous request, hidden tabs pause',as
   assert.equal(ui.requests[0].options.credentials,'omit');
   assert.equal(ui.requests[0].url,'https://wayfinder-snow-gates.steve-vernon.workers.dev/gates.json');
 });
-test('closure: one compact warning, detail order prioritises the trip, reopens automatically',async()=>{
+test('only matching gates count towards the banner and details, including after a reroute',async()=>{
+  const a93={...a9,road:'A93',name:'North',latitude:57.001774,longitude:-3.393437};
+  const other={...a93,name:'South',latitude:56.811971,longitude:-3.457272};
+  const ui=await setup(data(a93,other,a9,glencoe),false,g=>g.road==='A9');
+  assert.equal(ui.label.textContent,'A9 Dalwhinnie · Snow gate closed');
+  ui.$('snow-open').onclick();
+  const list=ui.$('snow-list');
+  assert.deepEqual(list.children.map(row=>row.textContent),['A9 · Dalwhinnie']);
+  ui.setRoute(g=>g.road==='A93');
+  assert.equal(ui.label.textContent,'A93 · 2 snow gates closed');
+  assert.deepEqual(list.children.map(row=>row.textContent),['A93 · North','A93 · South']);
+  ui.setRoute(g=>g.latitude===other.latitude);
+  assert.equal(ui.label.textContent,'A93 South · Snow gate closed');
+  assert.deepEqual(list.children.map(row=>row.textContent),['A93 · South']);
+  ui.setRoute(()=>false);
+  assert.equal(ui.notice.hidden,true);
+  assert.equal(ui.label.textContent,'');
+  assert.equal(ui.$('snow-dialog').open,false);
+  assert.equal(list.children.length,0);
+  assert.equal(ui.requests.length,1);
+});
+test('no route makes no requests and a late response cannot resurrect a removed route',async()=>{
+  const ui=await setup(data(a9),false,null);
+  await ui.events.pageshow();
+  assert.equal(ui.requests.length,0);
+  ui.setRoute(()=>true);
+  ui.setRoute(null);
+  await settle();
+  assert.equal(ui.requests.length,1);
+  assert.equal(ui.notice.hidden,true);
+  ui.setRoute(()=>true);
+  assert.match(ui.label.textContent,/A9 Dalwhinnie/);
+  assert.equal(ui.requests.length,1);
+});
+test('off-route closures cannot turn an on-route advisory red',async()=>{
+  const ui=await setup(data(glencoe,{...a9,status:'Restricted'}),false,g=>g.road==='A9');
+  assert.equal(ui.notice.dataset.tone,'warning');
+  assert.equal(ui.label.textContent,'A9 Dalwhinnie · Snow gate alert');
+  ui.$('snow-open').onclick();
+  const rows=ui.$('snow-list').children;
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].children[0].textContent,'Restricted');
+});
+test('failed and incomplete checks only warn on routes with gates',async()=>{
+  for(const input of [null,{...data(glencoe),complete:false},{...data(a9),checkedAt:now-600000}]){
+    const ui=await setup(input,false,()=>false);
+    assert.equal(ui.notice.hidden,true);
+    ui.setRoute(g=>g.latitude===56.906523 && g.longitude===-4.237364);
+    assert.equal(ui.notice.hidden,false);
+    assert.equal(ui.notice.dataset.tone,'warning');
+    assert.doesNotMatch(ui.label.textContent,/Glencoe|closed/);
+    ui.setRoute(()=>false);
+    ui.navigator.onLine=false;
+    ui.events.offline();
+    assert.equal(ui.notice.hidden,true);
+  }
+});
+test('closure: one compact warning, closures first, reopens automatically',async()=>{
   const ui=await setup(data(glencoe));
   assert.equal(ui.notice.hidden,false);
   assert.equal(ui.notice.dataset.tone,'closed');
   assert.equal(ui.label.textContent,'A82 Glencoe · Snow gate closed');
-  ui.change({...data(glencoe,a9),checkedAt:now+2*60000},2);
+  ui.change({...data({...a9,name:'North',status:'Restricted'},glencoe,a9),checkedAt:now+2*60000},2);
   await ui.check();
   assert.match(ui.label.textContent,/2 snow gates closed/);
   ui.$('snow-open').onclick();
   assert.equal(ui.$('snow-dialog').open,true);
   const rows=ui.$('snow-list').children;
-  assert.equal(rows.length,2);
-  assert.match(rows[0].textContent,/A9 · Dalwhinnie/);
-  assert.match(rows[0].children[0].textContent,/Near your route/);
+  assert.equal(rows.length,3);
+  assert.equal(rows[0].children[0].textContent,'Closed');
+  assert.match(rows[1].textContent,/A9 · Dalwhinnie/);
+  assert.equal(rows[2].children[0].textContent,'Restricted');
   ui.change({...data(),checkedAt:now+4*60000},2);
   await ui.check();
   assert.equal(ui.notice.hidden,true);
@@ -131,7 +190,7 @@ test('an old all-clear triggers a new check on tap with no manual publishing ste
   ui.$('snow-open').onclick();
   await settle();
   assert.equal(ui.notice.hidden,true);
-  assert.match(ui.$('snow-checked').textContent,/reported open/);
+  assert.match(ui.$('snow-checked').textContent,/No current snow gate alerts on your route/);
 });
 
 const page=()=>[32,34,35,36,37,38,39,40,41,42,43,44,46,47,48,52,53,54,55].map(id=>
@@ -192,5 +251,5 @@ test('expired source retains last successful check timestamp in detail without a
   ui.$('snow-open').onclick();
   assert.equal(ui.notice.hidden,false);
   assert.match(ui.$('snow-checked').textContent,/Last successful check/);
-  assert.doesNotMatch(ui.$('snow-checked').textContent,/reported open/);
+  assert.doesNotMatch(ui.$('snow-checked').textContent,/reported open|No current snow gate alerts/);
 });
