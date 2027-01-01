@@ -1,5 +1,12 @@
 # Wayfinder project instructions
 
+## Default for every app change
+
+- Apply UX Engine 9.0 and Engineering Reliability 1.0 in proportion to the change. Reuse approved UI, components, decisions and evidence. Use standard reasoning for routine edits and deeper reasoning for complex or risky work. Recommend a stronger model only when helpful. Skip routine mockups unless requested. Reserve extensive competitor research for major designs and requested comparisons.
+- **Retest only what changed.** Map the diff to affected behaviour and directly affected dependencies. Select the smallest matching tests and states. Repeat only for failures or new edits. Treat later checklists as a menu. No unrelated suites, whole-app passes, rescoring or repeated cold starts. Keep necessary correctness, accessibility and safety checks on affected paths. For tools and docs test the changed workflow, never unrelated screens.
+- Free tools and providers only. No Playwright, including indirect scripts or CI. No automated Chrome launches. Use fixtures and preserve saved data. No real journeys, alerts or purchases.
+- Batch related approved edits into one reviewed commit and one authorised deployment. Follow [the release steps](.agents/RELEASE.md) by default. Automate version preparation and bounded status checks. Confirm the exact build before any in-scope phone test. Record actual times, affected checks and any unknowns. A recommendation or preview request alone grants no permission to publish.
+
 ## Project
 - Active repository: stevevernon-max/wayfinder. Hosting: GitHub Pages, main branch.
 - Static HTML, CSS and JavaScript. TomTom requests run in the browser.
@@ -43,4 +50,4 @@
 - Use [UX Engine 9.0](.agents/skills/wayfinder-ux-engine/SKILL.md) for visible changes, audits, mockups and scoring. Keep the native iPhone checks from 8.3. Report evidence gaps and apply the 95/100 ceiling and sign-off block to unresolved significant or critical usability and accessibility defects. Use the included offline scorer per screen when scoring. Use the approved route overview and vertical timeline. Keep Wayfinder excluded from native retesting until requested.
 - Preserve existing product/design rules. Reuse current competitive evidence, test task clarity, visible freshness and uncertainty, and evaluate against the 95/100 aspirational UX target with evidence (do not score untested dimensions).
 - Free providers only; no Playwright or direct/headless Chrome launches. Use real iPhone checks when included in the requested test scope. Do not sacrifice quality just to reduce credits.
-- Before publication run `node --test tests/*.test.cjs` and syntax checks. Confirm source commit, deployed shell version, installed version and actual device re-entry. Keep old plans/settings intact. Test time and day boundaries, resume, offline, denied GPS, incomplete feeds and stale data with fixtures. Never start a user's real journey or claim a stale all-clear during testing.
+- Run syntax checks on changed code and select relevant files or cases with `node --test --test-name-pattern="affected case" tests/affected.test.cjs` using actual case and file names. Confirm the source and deployed build. Only check device re-entry on request. Keep old plans/settings intact. Test time and day boundaries, resume, offline, denied GPS, incomplete feeds and stale data with fixtures. Never start a user's real journey or claim a stale all-clear during testing.
