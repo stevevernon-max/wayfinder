@@ -39,7 +39,8 @@
 - Report unresolved failures honestly and avoid speculative repeated fixes.
 - Update asset/cache versions when client files change.
 
-## UX Engine 8.2 and Engineering Reliability 1.0
+## UX Engine 9.0 and Engineering Reliability 1.0
+- Use [UX Engine 9.0](.agents/skills/wayfinder-ux-engine/SKILL.md) for visible changes, audits, mockups and scoring. Keep the native iPhone checks from 8.3. Report evidence gaps and apply the 95/100 ceiling and sign-off block to unresolved significant or critical usability and accessibility defects. Use the included offline scorer per screen when scoring. Use the approved route overview and vertical timeline. Keep Wayfinder excluded from native retesting until requested.
 - Preserve existing product/design rules. Reuse current competitive evidence, test task clarity, visible freshness and uncertainty, and evaluate against the 95/100 aspirational UX target with evidence (do not score untested dimensions).
-- Free providers only; no Playwright or direct/headless Chrome launches. Use real iPhone checks where available. Do not sacrifice quality just to reduce credits.
+- Free providers only; no Playwright or direct/headless Chrome launches. Use real iPhone checks when included in the requested test scope. Do not sacrifice quality just to reduce credits.
 - Before publication run `node --test tests/*.test.cjs` and syntax checks. Confirm source commit, deployed shell version, installed version and actual device re-entry. Keep old plans/settings intact. Test time and day boundaries, resume, offline, denied GPS, incomplete feeds and stale data with fixtures. Never start a user's real journey or claim a stale all-clear during testing.
