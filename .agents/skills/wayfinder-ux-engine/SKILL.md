@@ -1,17 +1,17 @@
 ---
 name: wayfinder-ux-engine
-description: Apply UX Engine 9.0 to Wayfinder for screen design, wording, interaction, prototypes, accessibility, device testing and evidence-based UX scores.
+description: Apply UX Engine 9.1 to Wayfinder for screen design, wording, interaction, prototypes, accessibility, device testing and evidence-based UX scores.
 ---
 
-# Wayfinder UX Engine 9.0
+# Wayfinder UX Engine 9.1
 
 Apply the change-only scope in AGENTS.md first. Select just the criteria affected by this diff. Reuse approved components and existing evidence for routine changes. Skip routine mockups unless requested. Reserve extensive competitor research for major designs or requested comparisons. Use the project release steps when authorised. Keep unrelated flows, cold starts and rescoring out of routine retests.
 
 Follow the project rules in AGENTS.md and the latest approved design. Use DESIGN.md for component rules. Keep the existing routing, location and offline behaviour. Historical benchmark reports are evidence for their dated builds only.
 
-## UX Engine 9.0 review
+## UX Engine 9.1 review
 
-Use this workflow for visible changes, prototypes, UX audits and release reviews. Keep the latest approved design and apply changes only within the requested scope. Keep Engineering Reliability 1.0 separate. Follow existing non-UX verification, data integrity, cost and deployment rules.
+Use this workflow for visible changes, prototypes, UX audits and release reviews. Keep the latest approved design and apply changes only within the requested scope. Keep Engineering Reliability 1.1 separate. Follow existing non-UX verification, data integrity, cost and deployment rules.
 
 1. **Set the task.** Name the user’s decision, the screen and the success check. Identify the build, state and approved baseline. Reuse relevant dated evidence for small fixes. For a major new direction, compare the same task in 3–5 relevant products. Start with Pixlpin when a new reference is useful. Use free public product documentation, app listings or existing approved examples when unavailable. Record date, source, observed interaction, original adaptation and how to test it. A concept or screenshot cannot prove speed, accessibility or hands-on performance.
 2. **Choose a design method.** Use Product Design for flow review, Figma for precise components or motion references, or MagicPath for an interactive prototype. Use one primary method. Show 3–5 genuinely different options and a recommendation when a substantial design is undecided. Use Goop only for optional layout ideas in a separate draft. Keep the approved brand. For a routine fix or approved design, go straight to the relevant checks.
@@ -44,10 +44,24 @@ Test whether a driver can see the next stop, arrival time and margin at a glance
 
 ### Calculate a score
 
-When scoring, use the included `scripts/score.py` with Python 3 and a JSON object on standard input, or apply the identical rules manually. Use one record per app, build and screen. This tool checks arithmetic and evidence fields. Verify the observations independently. Score in whole or half points and omit any category with incomplete evidence. Record unresolved findings only in `issues`, with `severity` (critical, significant or minor), `finding` and `retest`. List remaining material checks under `gaps`. Example of a hypothetical partial review
+Run `python3 -B scripts/score.py` in this directory with one JSON object on stdin for each app, build, screen and mode. For GoForecast always separate Drone and Photo. Use this 9.1 scorer in preference to previous copies. Keep a dated, private observation log for this exact build. Store no credentials, personal coordinates, real reminders or screenshots in a public repository.
+
+Begin with an observed task on the current device. Record the starting state, viewport, time to the correct decision, taps, extra actions, errors, limiting factor and recovery. Separate observer measurements from actual user comprehension. Compare the approved baseline at the same dimensions and text scale. Identify competing calls to action, repeated information and colour-only status. Check sunlight and accessibility separately. Inspect the actual theme before proposing UI changes. For opaque colours run `python3 -B ../../engines/contrast.py 34495E 1D405B --graphic`. Use 3:1 for meaningful graphics and 4.5:1 for ordinary text as review thresholds. Check transparency, maps, labels and alternatives on the device. A source ratio alone does not establish compliance.
+
+Provide `app`, `build`, `screen`, `mode`, `scores`, `issues` and `gaps`. Record `observed_build` independently on the device. Omit untested categories. Use whole or half points with concrete evidence. Record every adverse finding with severity, finding and retest. Record outstanding material checks in gaps. This example uses fictional data.
 
 ```json
-{"app":"Example","build":"fixture","screen":"Journey","scores":{"clarity":{"points":12,"evidence":"The date is visible but the time zone is ambiguous."}},"issues":[],"gaps":["Device re-entry"]}
+{"app":"Example","build":"sample","screen":"Summary","mode":"Default","scores":{"clarity":{"points":12,"evidence":"Selected time and status visible. Update age takes a tap.","load":"One action and a secondary status"}},"issues":[],"gaps":["Return after interruption"]}
 ```
 
-Use keys `ease`, `clarity`, `visual`, `competition`, `performance`, `accessibility`, `consistency` and `innovation`. In the relevant row include `hands_on: true` for competition, `production_cold_seconds` with five positive numbers for performance and `checks` with an observation for each of `voiceover`, `large_text`, `reduced_motion`, `outdoors`, `contrast`, `touch` for accessibility. Keep adverse results in the evidence. A calculated score does not prove the tests ran.
+Use these additional fields within each scored category. An outcome is an object with `status` set to pass, fail or unverified and a specific `observation`. A placeholder or boolean cannot demonstrate a pass.
+
+- `ease` requires task, steps, seconds and a completion outcome. A failed primary task earns zero. For substantive changes compare the original and revised steps and decision time.
+- `clarity` requires load, describing competing decisions and how quickly the next action is apparent.
+- `visual` requires baseline and viewport. Verify layout, typography and wrapping against the approved reference.
+- `competition` requires hands_on true, date in YYYY-MM-DD format, competitor, task and comparison for the same real journey. Documentation is background only.
+- `performance` requires runtime production, useful describing the stopping condition, five production_cold_seconds and a responsive outcome. Use the same five starts across views of the same launch path where applicable, measuring each screen's interaction separately. Award at most two points per run under two seconds. Failed responsiveness earns zero. An Expo reload cannot count.
+- `accessibility` requires checks with outcomes for voiceover, large_text, reduced_motion, outdoors, contrast and touch. Limit points to the passing fraction rounded down to the nearest half point.
+- `consistency` and `innovation` require evidence of matched states or observed task benefits respectively.
+
+Always inspect evidence manually. A missing check, an unverified build or an incomplete category precludes a full rating. Never convert a subtotal to a percentage. A failed essential check blocks sign-off even if the reviewer forgot to add an issue. Subtotals carry no approval. Compare prior findings by identifier, record regressions and keep the eight engineering checks separate. A release requires its own authorisation.

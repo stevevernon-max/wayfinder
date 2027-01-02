@@ -12,3 +12,8 @@ Run commands at the repository root with the existing Node installation. These h
 For an approved design and an available device, aim for 1–2 minutes for wording, colour or type, 1–3 for alignment or spacing, 2–4 for a card, and 5–10 for a full screen. Use actual measurements. These are targets, never timeouts or reasons to omit a necessary check.
 
 Run `node --test .agents/release.test.mjs` only when changing release tooling.
+
+
+## Engineering Reliability 1.1 checks
+
+Follow [the scoped evidence guide](engines/reliability.md). Begin with `node .agents/engines/reliability.mjs impact` and inspect the listed dependencies. Before committing an approved direct release, save the output of `node .agents/engines/reliability.mjs review` privately. Feed it through stdin to `node .agents/engines/reliability.mjs guard` after committing and immediately before pushing. Reconcile any mismatch before publishing. Use `record` for affected observations, performance trends and regressions. Never infer a remote or installed version from a local commit. A developer-tooling change needs only the affected tooling checks.
